@@ -10,12 +10,14 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
 - `make run` and `make stop` quit every running Wield, whichever worktree
   started it: `stop` is `pkill -x Wield`. The hooked `WieldVerify` that the
   verifiers start is not affected.
-- `make e2e` builds the app and checks it end to end. See below.
+- `make e2e` builds the app and checks it end to end. It runs on a GitHub
+  Mac, not on the user's. See below.
 - `scripts/release.sh <major|minor|patch>` signs and pushes the next version
   tag. Add `-n` to print the tag and its commits without tagging.
 - `scripts/cut-changelog.sh <version>` moves the `## [Unreleased]` entries in
   `CHANGELOG.md` to a section for that version.
-- `make verify` runs every end-to-end check. See Verify below.
+- `make verify` runs every check that leaves the desktop alone. See Verify
+  below.
 
 ## Layout
 
@@ -28,6 +30,8 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
   the driver to read.
 - `.github/workflows/release.yml` builds, notarizes, and publishes the app
   when a `v*` tag is pushed. Releases are never built on a local Mac.
+- `.github/workflows/desktop-checks.yml` runs `make verify-app` and `make e2e`
+  on a GitHub Mac, for pull requests and on demand.
 - `.claude/skills/releasing` is the agent skill that runs a release.
 - `Sources/Wield/TestHooks` and the `#if WIELD_TEST_HOOKS` blocks are the
   test hooks: a control socket, real input events, and state readers.
@@ -48,19 +52,17 @@ captured, the prompt that reached the command, and the reply in the panel.
 Last, it selects a sentence in Safari and checks the shortcut starts with it
 highlighted, then closes the fixture tab.
 
-- It takes over the pointer for about 30 seconds. Keep hands off the keyboard
-  and mouse, and leave the fixture window uncovered.
-- An agent tells the user before each run that it is about to take the
-  pointer. The shortcut, pointer moves, and clicks go to the whole desktop,
-  so input from a person during a run lands in the wrong place.
+- It takes over the pointer and keyboard, so it runs on a GitHub Mac. See
+  "Desktop checks run on GitHub" below.
 - It needs Accessibility for the terminal that runs it and for
   `build/Wield.app`, and Chrome, Chromium, Brave, or Edge in `/Applications`.
 - It quits the running Wield, uses its own settings folder, and starts Wield
   again afterward if it was running. Your connections are not touched.
 - Results go to `build/e2e`: `report.md`, `trace.jsonl`, `prompt.txt`, and a
   screenshot per step. Exit status is 0 when every check passes.
-- To show a fix matters, build the commit before it in a detached worktree
-  and run the check against it, for example for the last commit:
+- To show a fix matters, use the Desktop checks runner, where the workflow
+  sets `WIELD_TAKE_DESKTOP=1`. For a fix in the last commit, set checkout's
+  `fetch-depth` to 2 so its parent is available. Run
   `git worktree add --detach ../wield-before HEAD~1`,
   `../wield-before/scripts/bundle.sh`, then
   `WIELD_APP=../wield-before/build/Wield.app WIELD_E2E_OUT=build/e2e-before make e2e`.
@@ -72,12 +74,13 @@ highlighted, then closes the fixture tab.
 - Mouse events a driver posts set `flags` to empty and pause between steps.
   Otherwise the ⌃⌥ of the shortcut rides along: a drag selects one word and a
   click arrives modified.
-- Run `make e2e` yourself before reporting a change to pointing, the overlay
-  label, or the captured text as done. `make test` covers `WieldCore` only and
-  passes while the running app is wrong. A pull request's test plan cites
-  `make e2e` checks, never a step that only a person can do.
+- Get a passing `make e2e` from the Desktop checks workflow before reporting a
+  change to pointing, the overlay label, or the captured text as done.
+  `make test` covers `WieldCore` only and passes while the running app is
+  wrong. A pull request's test plan cites `make e2e` checks, never a step that
+  only a person can do.
 - A pull request for a change a user would see carries before and after
-  screenshots from `build/e2e`. They hold the fixture window only, so they
+  screenshots from the run's `build/e2e`. They hold the fixture window only, so they
   show nothing else on the screen.
 
 Launch arguments set defaults for one launch: `-TraceFile <path>` turns on the
@@ -89,18 +92,17 @@ trace, and `-SupportDirectory <path>` replaces the folder that holds
 Before a pull request, follow the `verifying-changes` skill. Quote the
 evidence in the pull request; name anything not verified.
 
-- `make verify` runs the unit tests, then the three verifiers below. About
-  3 minutes.
+- `make verify` runs the unit tests, `make verify-scripts`, and
+  `make verify-site`. It never touches the pointer, keyboard, or front window.
 - `make verify-app` builds a hooked app and drives it with real pointer and
-  key events against a fixture window and stub models. It takes the pointer
-  and keyboard for about a minute.
+  key events against a fixture window and stub models. It runs on a GitHub
+  Mac.
 - `make verify-site` checks `site/` in headless Chrome.
 - `make verify-scripts` checks the release scripts in a throwaway repo.
 - `make verify-up` and `make verify-down` start and stop a session to drive
   by hand with `scripts/verify/wieldctl`. See the `driving-the-app` skill.
-- `make verify` does not run `make e2e`. Run `make e2e` as well for a change
-  to pointing, the overlay label, or the captured text: it points at a real
-  web page in a browser, which `make verify-app` does not.
+- `make e2e` points at a real web page in a browser, which `make verify-app`
+  does not.
 
 Each verifier writes `build/verify/evidence/<UTC time>-<commit>-<name>/`
 with `report.md`, `report.json`, pictures, the requests the stubs received,
@@ -110,9 +112,29 @@ could not run. Those are the verifier scripts' own statuses. Run through
 so take the verdict from the report. Read the report and look at the
 pictures.
 
+### Desktop checks run on GitHub
+
+`make verify-app`, `make verify-up`, and `make e2e` take the pointer, the
+keyboard, and the front window. The user is working on this Mac, so they
+refuse to run here.
+
+- The Desktop checks workflow runs `make verify-app` and `make e2e` on a
+  GitHub Mac for every pull request that touches the app or the verifiers.
+- Before there is a pull request, push the branch and run
+  `gh workflow run desktop-checks.yml --ref <branch>`. It tests the pushed
+  commit, not your working tree.
+- `gh run download <run id> -n desktop-evidence -D build/desktop-evidence`
+  fetches the reports and pictures.
+- `WIELD_TAKE_DESKTOP=1` lets them run on this Mac. Only the user may ask for
+  that, in the current conversation. An agent never sets it on its own.
+- They are not simulated in-process: that would not test the real shortcut,
+  screen capture, or that Wield never takes focus, and the chat panel would
+  still take the user's keyboard.
+
 ### Several worktrees at once
 
-Every verifier can run in several worktrees at the same time.
+Every verifier can run in several worktrees at the same time. The points about
+the lock apply to runs the user allowed on this Mac.
 
 - Builds, unit tests, the site checks, and the script checks overlap. Each
   uses its own build folder, port, browser profile, and temporary folder.
@@ -126,7 +148,8 @@ Every verifier can run in several worktrees at the same time.
   left up keeps it: run `scripts/verify/session.py down` in that worktree.
 - The lock file's text names its last holder and stays after the lock is
   released. To see whether the lock is free, run
-  `scripts/verify/with-desktop --wait 0 true`: exit 0 means free, exit 2
+  `WIELD_TAKE_DESKTOP=1 scripts/verify/with-desktop --wait 0 true`, which
+  drives nothing: exit 0 means free, exit 2
   means held, and the message names the holder.
 - The app report's `Desktop` rows show how long each session waited and when
   it held the lock.
@@ -150,6 +173,8 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
 
 ## Rules
 
+- UI checks never run on the user's desktop unless the user asks for it. See
+  "Desktop checks run on GitHub".
 - Test hooks stay inside `#if WIELD_TEST_HOOKS`. `make app` and the release
   build never define it, and the `shipped_build` check fails if a hook
   reaches them.
