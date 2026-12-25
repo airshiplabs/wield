@@ -34,6 +34,7 @@ BACKGROUND = {"light": "rgb(251, 247, 241)", "dark": "rgb(21, 18, 16)"}
 VIEWPORTS = {
     "desktop": {"width": 1280, "height": 800, "mobile": False},
     "phone": {"width": 390, "height": 844, "mobile": True},
+    "small-phone": {"width": 320, "height": 740, "mobile": True},
 }
 NOT_COVERED = [
     "Safari and Firefox",
@@ -74,6 +75,7 @@ class Chrome:
         self.session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         for domain in ("Page", "Runtime", "Network", "Log"):
             self.call(domain + ".enable")
+        self.call("Network.setCacheDisabled", cacheDisabled=True)
 
     def read(self, timeout):
         while b"\0" not in self.buffer:
@@ -287,13 +289,22 @@ def render(evidence, chrome, origin, device, scheme):
         colours["dark"] == (scheme == "dark") and colours["background"] == BACKGROUND[scheme],
         "page background %s" % BACKGROUND[scheme], colours["background"],
     )
-    width = chrome.evaluate("({page: document.documentElement.scrollWidth, window: innerWidth})")
+    width = chrome.evaluate("document.documentElement.scrollWidth")
     off_screen = chrome.evaluate(OFF_SCREEN)
     evidence.check(
         name, "the page is no wider than the screen and every link and button fits in it",
-        width["page"] <= width["window"] and not off_screen,
+        width <= viewport["width"] and not off_screen,
         "page width at most %d px, nothing off screen" % viewport["width"],
-        "page width %d px, off screen: %s" % (width["page"], off_screen or "nothing"),
+        "page width %d px, off screen: %s" % (width, off_screen or "nothing"),
+    )
+    menu = chrome.evaluate("""(() => {
+      const demo = document.querySelector('.demo--menu');
+      const panel = demo.querySelector('.demo__panel');
+      return {left: panel.offsetLeft, right: demo.clientWidth - panel.offsetLeft - panel.offsetWidth};
+    })()""")
+    evidence.check(
+        name, "the menu panel fits inside its example", min(menu.values()) >= 0,
+        "nonnegative left and right margins", menu,
     )
     ink = chrome.evaluate(CANVAS_INK)
     evidence.check(
@@ -318,6 +329,9 @@ def settled_scroll(chrome):
 def navigation(evidence, chrome, origin):
     name = "navigation"
     chrome.open(origin + "/", VIEWPORTS["desktop"], "light")
+    times = chrome.evaluate("""[...document.querySelectorAll('#speed .stat')]
+      .map(stat => stat.querySelector('.stat__n').innerText.trim())""")
+    evidence.check(name, "Speed shows the two measured times", times == ["12 ms", "22 ms"], ["12 ms", "22 ms"], times)
     dangling = chrome.evaluate("""[...document.querySelectorAll('a[href^="#"]')]
       .map(link => link.getAttribute('href'))
       .filter(href => !document.getElementById(href.slice(1)))""")
