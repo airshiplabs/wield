@@ -257,7 +257,7 @@ CANVAS_INK = """(() => {
 OFF_SCREEN = """[...document.querySelectorAll('a, button')].map(element => {
   const box = element.getBoundingClientRect();
   return {text: element.textContent.trim().slice(0, 30), left: Math.round(box.left), right: Math.round(box.right), width: box.width};
-}).filter(box => box.width > 0 && (box.left < 0 || box.right > innerWidth))"""
+}).filter(box => box.width > 0 && (box.left < 0 || box.right > %d))"""
 
 
 def render(evidence, chrome, origin, device, scheme):
@@ -290,7 +290,7 @@ def render(evidence, chrome, origin, device, scheme):
         "page background %s" % BACKGROUND[scheme], colours["background"],
     )
     width = chrome.evaluate("document.documentElement.scrollWidth")
-    off_screen = chrome.evaluate(OFF_SCREEN)
+    off_screen = chrome.evaluate(OFF_SCREEN % viewport["width"])
     evidence.check(
         name, "the page is no wider than the screen and every link and button fits in it",
         width <= viewport["width"] and not off_screen,
@@ -305,6 +305,12 @@ def render(evidence, chrome, origin, device, scheme):
     evidence.check(
         name, "the menu panel fits inside its example", min(menu.values()) >= 0,
         "nonnegative left and right margins", menu,
+    )
+    markers = chrome.evaluate("""[...document.querySelectorAll('#speed sup a')].map(link =>
+      link.getBoundingClientRect().left - link.closest('p').getBoundingClientRect().left)""")
+    evidence.check(
+        name, "Speed source numbers stay on the line with their text", len(markers) == 3 and min(markers) > 0,
+        "all three markers past the start of their lines", markers,
     )
     ink = chrome.evaluate(CANVAS_INK)
     evidence.check(

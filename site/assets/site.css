@@ -290,7 +290,7 @@ kbd {
 .stat__what { margin-top: 12px; color: var(--muted); max-width: 30ch; text-wrap: balance; }
 #speed sup { line-height: 0; }
 #speed sup a {
-  display: inline-block; padding: 0 5px; color: var(--accent); font-weight: 700; text-decoration: none;
+  display: inline; padding: 0 5px; color: var(--accent); font-weight: 700; text-decoration: none;
 }
 .sources { margin-top: 28px; display: grid; gap: 8px; color: var(--muted); font-size: 0.9375rem; counter-reset: source; max-width: 78ch; }
 .sources li { counter-increment: source; padding-left: 1.6em; position: relative; }
