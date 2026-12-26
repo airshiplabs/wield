@@ -109,7 +109,7 @@ of the end of the tenancy.</span></pre>
           <article class="shot">
             <div class="shot__text">
               <h3>Reads what you point at</h3>
-              <p class="feature__body">Wield shows the AI what you pointed at: the words, a picture of it, and which app and window it is in. You do not have to explain what you are looking at.</p>
+              <p class="feature__body">Wield shows the AI what you pointed at: the words, a picture of it, and which app and window it is in.</p>
             </div>
             <div class="demo demo--flat" role="img" aria-label="A recipe open in Safari with one step outlined and a small label naming the app above it.">
               <div class="demo__window" aria-hidden="true">
@@ -132,7 +132,7 @@ in ice water.<svg class="demo__pointer" viewBox="0 0 22 30" aria-hidden="true"><
           <article class="shot">
             <div class="shot__text">
               <h3>Opens the chat beside your work</h3>
-              <p class="feature__body">The chat opens next to what you clicked, ready for you to type. The answer appears right there, and follow-up questions remember what you pointed at. Your app stays in front the whole time.</p>
+              <p class="feature__body">You can ask follow-up questions without pointing again. Your app stays in front.</p>
             </div>
             <div class="demo demo--tall" role="img" aria-label="An electricity bill open in Safari with one charge outlined, and Wield's chat beside it answering a question and a follow-up.">
               <div class="demo__window" aria-hidden="true">
@@ -169,7 +169,7 @@ Energy used            $48.10
           <article class="shot">
             <div class="shot__text">
               <h3>Works with the AI you pick</h3>
-              <p class="feature__body">Wield is not tied to one company's AI. Pick Claude Code, Codex, Goose, or Ollama from a ready-made setup, or connect another compatible AI service.</p>
+              <p class="feature__body">Pick Claude Code, Codex, Goose, or Ollama from a ready-made setup, or connect another compatible AI service.</p>
             </div>
             <div class="demo demo--menu" role="img" aria-label="Wield's chat with its menu open, listing Claude Code, Codex, Goose and Ollama, with Claude Code ticked.">
               <div class="demo__panel" aria-hidden="true">
@@ -232,7 +232,7 @@ Energy used            $48.10
           </article>
           <article class="card">
             <h3>Any other AI service or tool</h3>
-            <p>For the technical: add any OpenAI-compatible API with its address and key, or any command-line tool that takes a question and prints an answer.</p>
+            <p>Add any OpenAI-compatible API with its address and key, or any command-line tool that takes a question and prints an answer.</p>
           </article>
         </div>
         <ul class="facts">
@@ -245,7 +245,7 @@ Energy used            $48.10
 
     <section class="section" id="speed" aria-labelledby="speed-title">
       <div class="wrap">
-        <h2 id="speed-title">The chat opens in 22 milliseconds</h2>
+        <h2 id="speed-title">Speed</h2>
         <div class="proof">
           <div class="stat">
             <p class="stat__n">12 ms</p>
@@ -255,14 +255,11 @@ Energy used            $48.10
             <p class="stat__n">22 ms</p>
             <p class="stat__what">From your click to a chat you can type in.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
           </div>
-          <div class="stat">
-            <p class="stat__n">0</p>
-            <p class="stat__what">Code from other companies inside the app. Wield is built only on what Apple ships with the Mac.<sup><a href="#source-2" aria-label="Source 2">2</a></sup></p>
-          </div>
         </div>
+        <p class="note">Wield has no third-party dependencies.<sup><a href="#source-2" aria-label="Source 2">2</a></sup></p>
         <ol class="sources">
           <li id="source-1">Typical (median) times. How soon the answer starts depends on the AI you use. <a class="link" href="https://github.com/airshiplabs/wield#speed">Read the speed table in the README</a></li>
-          <li id="source-2">The app's package file lists no outside code. <a class="link" href="https://github.com/airshiplabs/wield/blob/main/Package.swift">Read Package.swift</a></li>
+          <li id="source-2"><a class="link" href="https://github.com/airshiplabs/wield/blob/main/Package.swift">Read Package.swift</a></li>
         </ol>
       </div>
     </section>
@@ -295,7 +292,7 @@ Energy used            $48.10
         <div class="build">
           <div>
             <h3>Build it from source</h3>
-            <p class="note">These three commands build and run the app. You need Apple's free Xcode command line tools.</p>
+            <p class="note">You need Apple's free Xcode command line tools.</p>
           </div>
           <pre class="shell"><code>git clone https://github.com/airshiplabs/wield.git
 cd wield

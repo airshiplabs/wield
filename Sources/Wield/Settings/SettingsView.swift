@@ -77,7 +77,7 @@ struct SettingsView: View {
 
             Section("Connections") {
                 if appState.settings.connections.isEmpty {
-                    Text("Add a connection to choose which model or harness answers.")
+                    Text("No connections yet.")
                         .foregroundStyle(.secondary)
                 } else {
                     Picker("Answer with", selection: selectedID) {

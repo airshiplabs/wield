@@ -25,8 +25,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A screenshot of what you pointed at, sent when Screen Recording is on.
 - A download for Apple silicon and Intel Macs, signed and notarized.
 
+### Changed
+
+- Settings now shows “No connections yet.” when the connection list is empty.
+
 ### Fixed
 
+- The connection menu example on getwield.ai fits narrow phone screens.
 - Pointing at a bulleted list item now shows the item's text in the label
   instead of only the bullet.
 - Pointing at text that wraps around inline code or a link now selects the
