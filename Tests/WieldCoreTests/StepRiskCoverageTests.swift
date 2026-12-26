@@ -66,7 +66,8 @@ import Testing
         let ids = ["com.apple.Terminal", "com.microsoft.Outlook", "com.tinyspeck.slackmacgap",
                    "com.agilebits.onepassword7", "com.apple.systempreferences", "com.apple.iChat",
                    "com.apple.Passwords", "com.apple.keychainaccess", "com.mitchellh.ghostty"]
-        for t in names.map({ target($0) }) + ids.map({ target("Localized", id: $0 + ".helper") }) {
+        let messages = target("Berichten", id: "com.apple.MobileSMS")
+        for t in names.map({ target($0) }) + ids.map({ target("Localized", id: $0 + ".helper") }) + [messages] {
             var loop = TaskLoop(allowedApps: [t.bundleIdentifier!])
             for step in [type, click, .look] {
                 guard case .refuse(_, "sensitive-app") = judge(&loop, step, t) else {
@@ -75,6 +76,25 @@ import Testing
                 }
             }
         }
+    }
+
+    @Test func lookKeepsTheFieldGrantAndItsInputBudget() throws {
+        let field = target(place: page)
+        var loop = session(field)
+        loop.stepTaken(type, target: field)
+        #expect(judge(&loop, .look, field) == .run)
+        loop.stepTaken(.look, target: field)
+        let result = loop.judge(.look, target: nil, reread: nil, ownPID: 11, pointedPID: field.appPID,
+                                markedByModel: false, heldShortcuts: [], now: start)
+        try #require(result == .run)
+        loop.stepTaken(.look, target: nil)
+        #expect(loop.stepsTaken == 3)
+        #expect(loop.approvedWebFields == [try #require(field.webField)])
+        for _ in 1..<10 {
+            try #require(judge(&loop, type, field) == .run)
+            loop.stepTaken(type, target: field)
+        }
+        #expect(judge(&loop, type, field) != .run)
     }
 
     @Test func fieldGrantRevokedByIdentityOrPageDrift() {

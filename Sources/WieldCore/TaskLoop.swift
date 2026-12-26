@@ -209,7 +209,8 @@ public struct TaskLoop: Sendable, Equatable {
             session = nil
             return .refuse(reason: "The target changed.", check: "reread")
         }
-        if session?.permits(target, at: now) != true { session = nil }
+        // A look counts toward the task limit but posts no input against a grant.
+        if step != .look, session?.permits(target, at: now) != true { session = nil }
         var result = StepRisk.verdict(
             for: step, target: target, ownPID: ownPID, markedByModel: markedByModel,
             formChangedThisTask: formChangedThisTask, heldShortcuts: heldShortcuts, pointedPID: pointedPID,
@@ -220,6 +221,7 @@ public struct TaskLoop: Sendable, Equatable {
             return result
         }
         if let id = Self.missingControl(step, in: scope) { return rejectControl(id) }
+        if step == .look, result == .run { return .run }
         if result == .run {
             let allowed = target?.bundleIdentifier.map { !$0.isEmpty && allowedApps.contains($0) } == true
             if target?.isSecure == true {

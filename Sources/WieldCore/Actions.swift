@@ -910,7 +910,7 @@ public struct ActionRun: Sendable, Equatable {
         case let .stopped(.paused(why)):
             return "(\(ran), then the run paused because \(Self.pauseCause(why)).\(interruption.map { " \($0)" } ?? ""))"
         case let .blocked(reason):
-            return "(\(ran). \(reason))"
+            return "(\(ran). \(PromptComposer.failureTagged(reason)))"
         case .running, .stopping, .waiting:
             return "(\(ran) so far.)"
         }

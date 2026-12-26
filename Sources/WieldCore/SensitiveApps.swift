@@ -8,7 +8,7 @@ enum SensitiveApps {
         "org.alacritty", "net.kovidgoyal.kitty",
         "com.apple.mail", "com.microsoft.outlook", "com.readdle.smartemail", "com.readdle.spark",
         "org.mozilla.thunderbird", "com.missiveapp.", "com.missive.",
-        "com.apple.ichat", "com.apple.messages", "com.tinyspeck.slack", "com.hnc.discord",
+        "com.apple.ichat", "com.apple.messages", "com.apple.mobilesms", "com.tinyspeck.slack", "com.hnc.discord",
         "ru.keepcoder.telegram", "org.telegram.", "org.whispersystems.signal", "net.whatsapp.",
         "com.agilebits.", "com.1password.", "com.bitwarden.", "com.apple.keychainaccess",
         "org.keepassxc.", "com.apple.passwords", "com.apple.systempreferences", "com.apple.systemsettings",
