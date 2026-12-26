@@ -547,7 +547,11 @@ def secure_fields(run):
             show(run.frame(field)), lambda s: show(s["pointMode"].get("outline")),
         )
         chip = hovered["pointMode"].get("chip")
-        if field == "changing":
+        if field == "plain":
+            run.e.check(name, "the ordinary field chip shows its text",
+                        run.text(field) in (chip or ""), run.text(field), chip)
+            run.shot("plain-hover")
+        elif field == "changing":
             run.e.check(name, "the field is readable before it becomes secure",
                         run.text(field) in (chip or ""), "visible fixture text", "checked the chip")
             os.kill(run.session["pids"]["WieldFixture"], signal.SIGUSR1)
@@ -562,11 +566,17 @@ def secure_fields(run):
                            "one new request", "none"):
             return
         system = request["body"]["messages"][0]["content"]
-        run.e.check(
-            name, "the %s request identifies the app without sending field text" % field,
-            "App: " + FIXTURE in system and "Element: " in system and "\n<pointed_content>\n" not in system,
-            "app and element only", "checked the system message",
-        )
+        identifies_field = "App: " + FIXTURE in system and "Element: " in system
+        if field == "plain":
+            run.e.check(name, "the request captures the ordinary field value",
+                        identifies_field and pointed_block(run.text(field)) in system,
+                        "ordinary field value only", "checked the system message")
+        else:
+            run.e.check(
+                name, "the %s request identifies the app without sending field text" % field,
+                identifies_field and "\n<pointed_content>\n" not in system,
+                "app and element only", "checked the system message",
+            )
         run.e.check(
             name, "the %s probe is absent from the overlay, panel, prompt and chat history" % field,
             probe not in json.dumps([hovered, picked, request, state]), "no probe", "checked all four records",
@@ -574,7 +584,7 @@ def secure_fields(run):
         run.shot(field + "-reply")
         run.settle()
     attempted = (run.directory / "fixture.json.secure-read").exists()
-    run.e.check(name, "no value or selection was requested after the subrole changed",
+    run.e.check(name, "no value or selection was requested from either secure field",
                 not attempted, "no secure read", "read" if attempted else "no secure read")
     log = run.collect()
     run.e.check(name, "the probe is absent from the app log", probe not in log, "no probe", "checked app log")

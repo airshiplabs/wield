@@ -32,8 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Wield skips password text and text fields whose security status macOS
-  cannot report.
+- Wield skips password text and still reads ordinary text fields when
+  macOS omits their optional subrole.
 - Mixed-case and spaced prompt tags in screen text and window details are
   escaped, including tags with invisible characters or alternate angle brackets.
 - Pointing at Wield’s Settings window no longer crashes the app.

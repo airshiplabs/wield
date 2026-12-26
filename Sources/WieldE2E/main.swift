@@ -76,7 +76,14 @@ func role(_ element: AXUIElement) -> String {
 }
 
 func ownText(_ element: AXUIElement) -> String? {
-    guard SecureFieldGate.allowsText(of: element) else { return nil }
+    var value: CFTypeRef?
+    let status = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &value)
+    let subrole: SecureFieldGate.Subrole = switch status {
+    case .success: .reported(value as? String)
+    case .noValue, .attributeUnsupported: .absent
+    default: .failed
+    }
+    guard SecureFieldGate.allowsText(subrole: subrole, role: role(element)) else { return nil }
     return [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
         .compactMap { attribute(element, $0) as? String }
         .first { !$0.allSatisfy(\.isWhitespace) }

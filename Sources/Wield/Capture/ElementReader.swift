@@ -129,9 +129,9 @@ final class ElementReader: @unchecked Sendable {
 
     // Safari's web area has no AXSelectedText; its selection is only a text-marker range.
     private func selectedText(of element: AXUIElement) -> String? {
-        guard SecureFieldGate.allowsText(of: element) else { return nil }
+        guard canReadText(element) else { return nil }
         if let text = string(element, kAXSelectedTextAttribute) { return text }
-        guard let range = copy(element, "AXSelectedTextMarkerRange"), SecureFieldGate.allowsText(of: element) else { return nil }
+        guard let range = copy(element, "AXSelectedTextMarkerRange"), canReadText(element) else { return nil }
         return parameterized(element, "AXStringForTextMarkerRange", range) as? String
     }
 
@@ -217,7 +217,7 @@ final class ElementReader: @unchecked Sendable {
         var search = CFRange(location: searchStart, length: searchEnd - searchStart)
         guard
             let searchValue = AXValueCreate(.cfRange, &search),
-            SecureFieldGate.allowsText(of: element),
+            canReadText(element),
             let nearby = parameterized(element, kAXStringForRangeParameterizedAttribute, searchValue) as? NSString,
             nearby.length > 0
         else { return nil }
@@ -345,7 +345,7 @@ final class ElementReader: @unchecked Sendable {
             fragments.reduce(0, { $0 + $1.count }) < Self.snippetLimit * 2
         else { return }
         if depth > 0 { visited += 1 }
-        guard SecureFieldGate.allowsText(of: element) else { return }
+        guard canReadText(element) else { return }
         for attribute in [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
             guard let text = string(element, attribute), !text.allSatisfy(\.isWhitespace) else { continue }
             fragments.append(text)
@@ -358,7 +358,7 @@ final class ElementReader: @unchecked Sendable {
     }
 
     private func readableText(of element: AXUIElement, paragraph: String?) -> String? {
-        guard SecureFieldGate.allowsText(of: element) else { return nil }
+        guard canReadText(element) else { return nil }
         if let paragraph { return paragraph }
         if let selected = string(element, kAXSelectedTextAttribute), !selected.isEmpty {
             return TextFlattening.flatten([selected], limit: Self.textLimit)
@@ -388,7 +388,7 @@ final class ElementReader: @unchecked Sendable {
     ) -> Bool {
         guard depth <= Self.depthLimit, visited < Self.nodeLimit else { return false }
         visited += 1
-        guard SecureFieldGate.allowsText(of: element) else { return false }
+        guard canReadText(element) else { return false }
         let value = string(element, kAXValueAttribute)
         if let title = string(element, kAXTitleAttribute) { fragments.append(title) }
         if let value { fragments.append(value) }
@@ -397,6 +397,19 @@ final class ElementReader: @unchecked Sendable {
             _ = collectText(from: child, depth: depth + 1, visited: &visited, into: &fragments)
         }
         return true
+    }
+
+    // Recheck each time. A field can become secure between hover and capture.
+    private func canReadText(_ element: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        let subrole: SecureFieldGate.Subrole = switch AXUIElementCopyAttributeValue(
+            element, kAXSubroleAttribute as CFString, &value
+        ) {
+        case .success: .reported(value as? String)
+        case .noValue, .attributeUnsupported: .absent
+        default: .failed
+        }
+        return SecureFieldGate.allowsText(subrole: subrole, role: string(element, kAXRoleAttribute))
     }
 
     private func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {

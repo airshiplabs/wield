@@ -4,6 +4,20 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
+final class PasswordField: NSSecureTextField {
+    var onSecureRead: (() -> Void)?
+
+    override func accessibilityValue() -> String? {
+        onSecureRead?()
+        return super.accessibilityValue()
+    }
+
+    override func accessibilitySelectedText() -> String? {
+        onSecureRead?()
+        return super.accessibilitySelectedText()
+    }
+}
+
 // Provide a readable AX value even in secure mode so a read would reach the verifier.
 final class ChangingField: NSTextField {
     static let probe = "Wield fixture sample"
@@ -68,7 +82,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let scroll = NSTextView.scrollableTextView()
     private let canvas = Canvas()
     private let plain = NSTextField(string: "Ordinary field")
-    private let password = NSSecureTextField()
+    private let password = PasswordField()
     private let changing = ChangingField(string: "Visible before switching")
     private let secureSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
     private var timesResignedActive = 0
@@ -105,6 +119,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 fatalError("could not record a secure read: \(error)")
             }
         }
+        password.onSecureRead = changing.onSecureRead
         signal(SIGUSR1, SIG_IGN)
         secureSignal.setEventHandler { [weak self] in
             guard let self else { return }
