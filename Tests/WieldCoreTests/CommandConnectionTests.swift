@@ -60,9 +60,14 @@ import Testing
         #expect(try #require(firstPieceAfter) < .milliseconds(700))
     }
 
-    @Test func screenshotIsWrittenForTheCommandAndRemovedAfterwards() async throws {
+    @Test(arguments: [true, false]) func screenshotIsWrittenForTheCommandAndRemovedAfterwards(act: Bool) async throws {
         var withImage = request
-        withImage.context?.imagePNG = Data(repeating: 7, count: 1234)
+        withImage.allowsActions = act
+        withImage.context?.imagePNG = act ? nil : Data(repeating: 7, count: 1234)
+        withImage.context?.picture = ScreenPicture(
+            png: Data(repeating: 7, count: 1234), pixelWidth: 10, pixelHeight: 10,
+            topLeftRect: CGRect(x: 0, y: 0, width: 10, height: 10), coverage: .pointedArea
+        )
         let reader = connection(#"cat >/dev/null; wc -c < "$WIELD_IMAGE""#)
         let output = try await collect(reader, withImage)
         #expect(output.trimmingCharacters(in: .whitespacesAndNewlines) == "1234")
