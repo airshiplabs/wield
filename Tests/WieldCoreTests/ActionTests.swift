@@ -1148,3 +1148,20 @@ extension ActionReplyTests {
         }
     }
 }
+
+extension ActionReplyTests {
+    @Test func secureControlsHaveNoLabelOrAction() {
+        let control = PointControl(id: 1, kind: .textField, label: "Fixture sample", isSecure: true)
+        let scope = ActionScope.element(text: .readOnly, controls: [control], listCut: false)
+        let context = PointContext(appName: "Fixture", actions: scope)
+        #expect(control.label == nil)
+        #expect(!scope.canTarget(control: 1))
+        #expect(!PromptComposer.describeActions(context, image: .none).contains("Fixture sample"))
+        for action in ["press", "type"] {
+            let reply = #"<wield_actions>[{"action":"\#(action)","control":1,"text":"Example"}]</wield_actions>"#
+            #expect(throws: ActionReplyError.unlabeledControl) {
+                try ActionReply.plan(in: reply, scope: scope, picture: nil)
+            }
+        }
+    }
+}

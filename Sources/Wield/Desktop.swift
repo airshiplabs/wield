@@ -4,6 +4,20 @@ import AppKit
 /// replaces each of these, so it never touches the desktop of the person at the Mac.
 @MainActor
 enum Desktop {
+    // Act never posts or monitors real events in a headless check.
+    nonisolated static var allowsLiveInput: Bool {
+        #if WIELD_TEST_HOOKS
+        !Headless.isOn
+        #else
+        true
+        #endif
+    }
+
+    static func post(_ event: CGEvent) {
+        guard allowsLiveInput else { return }
+        event.post(tap: .cghidEventTap)
+    }
+
     static var pointer: CGPoint {
         #if WIELD_TEST_HOOKS
         if Headless.isOn { return Headless.pointer }
