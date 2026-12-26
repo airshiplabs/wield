@@ -6,25 +6,46 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
-      - scripts/bundle.sh
+      - .github/release-signers
+      - scripts/**
       - Resources/**
+      - Sources/**
       - Package.swift
+      - Package.resolved
+      - CHANGELOG.md
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   verify:
     if: github.event_name == 'pull_request'
     runs-on: macos-26
-    permissions:
-      contents: read
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-      - name: Build universal app
-        run: WIELD_ARCHS="arm64 x86_64" WIELD_SIGN_IDENTITY=- scripts/bundle.sh
+        with:
+          persist-credentials: false
+      - run: echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - run: swift test --force-resolved-versions
+      - name: Check release scripts
+        run: |
+          scripts=(scripts/{bundle,check-version,cut-changelog,make-dmg,release,release-body,release-notes,sparkle,verify/build}.sh)
+          for script in "${scripts[@]}"; do sh -n "$script"; done
+          if command -v shellcheck >/dev/null; then shellcheck "${scripts[@]}"; fi
+      - name: Build universal app and verify DMG, checksum and Sparkle signatures with temporary keys
+        run: |
+          WIELD_ARCHS="arm64 x86_64" WIELD_SIGN_IDENTITY=- scripts/bundle.sh
+          scripts/verify/scripts.py --package
 
   release:
     if: github.ref_type == 'tag'
     runs-on: macos-26
+    timeout-minutes: 90
     environment: release
     permissions:
       contents: write
@@ -35,60 +56,120 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Check tag
+          persist-credentials: false
+      - name: Verify the signed tag, commit, release settings and notes
         run: |
-          grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$TAG"
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git merge-base --is-ancestor HEAD origin/main
           git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
-          git show origin/main:.github/release-signers > "${RUNNER_TEMP}/release-signers"
-          git -c gpg.ssh.allowedSignersFile="${RUNNER_TEMP}/release-signers" tag -v "$TAG"
-          scripts/release-notes.sh "${TAG#v}" < CHANGELOG.md > "${RUNNER_TEMP}/notes.md"
-          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
-          echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
-      - run: swift test
+          test "$(git rev-parse "refs/tags/${TAG}^{commit}")" = "$(git rev-parse HEAD)"
+          test "$(git for-each-ref --format='%(tag)' "refs/tags/$TAG")" = "$TAG"
+          signers="$RUNNER_TEMP/release-signers"
+          git show origin/main:.github/release-signers > "$signers"
+          test -s "$signers"
+          awk '$2 == "namespaces=\"git\"" && $3 == "ssh-ed25519" {print $3, $4}' "$signers" |
+            ssh-keygen -l -f - >/dev/null
+          git cat-file tag "$TAG" | grep -Fx -- '-----BEGIN SSH SIGNATURE-----' >/dev/null
+          git -c gpg.ssh.allowedSignersFile="$signers" tag -v "$TAG"
+          VERSION="${TAG#v}"
+          scripts/generate-appcast.py "$VERSION" --check-config
+          scripts/release-notes.sh "$VERSION" < CHANGELOG.md >/dev/null
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - run: swift test --force-resolved-versions
+      - run: scripts/sparkle.sh
       - name: Import signing certificate
         env:
           P12: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
         run: |
-          keychain="${RUNNER_TEMP}/release.keychain-db"
+          umask 077
+          keychain="$RUNNER_TEMP/release.keychain-db"
           password=$(uuidgen)
-          echo "$P12" | base64 --decode > "${RUNNER_TEMP}/certificate.p12"
+          trap 'rm -f "$RUNNER_TEMP/certificate.p12"' EXIT
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
           security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings "$keychain"
+          security set-keychain-settings -lut 5400 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          security import "${RUNNER_TEMP}/certificate.p12" -k "$keychain" \
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
             -P "$P12_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s \
             -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          rm "${RUNNER_TEMP}/certificate.p12"
       - name: Build universal app
         run: |
           WIELD_ARCHS="arm64 x86_64" WIELD_VERSION="$VERSION" \
-            WIELD_BUILD="$BUILD" WIELD_SIGN_IDENTITY="$IDENTITY" \
-            scripts/bundle.sh
-      - name: Notarize and staple
+            WIELD_BUILD="$VERSION" WIELD_SIGN_IDENTITY="$IDENTITY" scripts/bundle.sh
+      - name: Notarize, staple and verify the app and disk image
         env:
           KEY: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
           KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
-          echo "$KEY" | base64 --decode > "${RUNNER_TEMP}/notary.p8"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/notary.p8"' EXIT
+          printf '%s' "$KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          unset KEY
+          umask 022
+          notarize() {
+            xcrun notarytool submit "$1" --wait --timeout 30m \
+              --key "$RUNNER_TEMP/notary.p8" --key-id "$KEY_ID" \
+              --issuer "$ISSUER_ID" --output-format json > "$RUNNER_TEMP/notary.json"
+            test "$(plutil -extract status raw "$RUNNER_TEMP/notary.json")" = Accepted
+            xcrun stapler staple "$2"
+            xcrun stapler validate "$2"
+          }
           ditto -c -k --keepParent build/Wield.app build/notarize.zip
-          xcrun notarytool submit build/notarize.zip --wait \
-            --key "${RUNNER_TEMP}/notary.p8" --key-id "$KEY_ID" \
-            --issuer "$ISSUER_ID"
-          rm "${RUNNER_TEMP}/notary.p8"
-          xcrun stapler staple build/Wield.app
+          notarize build/notarize.zip build/Wield.app
+          codesign --verify --deep --strict --check-notarization build/Wield.app
           spctl --assess --type execute -vv build/Wield.app
-          ditto -c -k --keepParent build/Wield.app "build/Wield-${VERSION}.zip"
-      - name: Checksum the stapled ZIP
-        working-directory: build
-        run: shasum -a 256 "Wield-${VERSION}.zip" > "Wield-${VERSION}.zip.sha256"
-      - name: Publish
+          syspolicy_check distribution build/Wield.app
+          WIELD_SIGN_IDENTITY="$IDENTITY" scripts/make-dmg.sh "$VERSION"
+          dmg="build/Wield-${VERSION}.dmg"
+          notarize "$dmg" "$dmg"
+          codesign --verify --strict "$dmg"
+          spctl -a -t open --context context:primary-signature -vv "$dmg"
+          # Stapling changes the bytes that Sparkle and the user will verify.
+          (cd build && shasum -a 256 "Wield-${VERSION}.dmg" > SHA256SUMS.txt)
+      - name: Verify the mounted download
+        run: |
+          (cd build && shasum -a 256 -c SHA256SUMS.txt)
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "build/Wield-${VERSION}.dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Wield.app"
+          test "$(readlink "$mount/Applications")" = /Applications
+          codesign --verify --deep --strict "$app"
+          spctl --assess --type execute -vv "$app"
+          lipo "$app/Contents/MacOS/Wield" -verify_arch arm64 x86_64
+          scripts/generate-appcast.py "$VERSION" --check-config --plist "$app/Contents/Info.plist"
+          cmp "$app/Contents/Info.plist" build/Wield.app/Contents/Info.plist
+          framework="$app/Contents/Frameworks/Sparkle.framework"
+          base="$framework/Versions/Current"
+          for code in "$app" "$framework" "$base/Autoupdate" "$base/Updater.app" \
+              "$base/XPCServices/Installer.xpc" "$base/XPCServices/Downloader.xpc"; do
+            codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "S83BW9J7XW"' "$code"
+          done
+      - name: Sign the stapled DMG for Sparkle
+        env:
+          SPARKLE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
+        run: |
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          chmod 600 "$key"
+          printf '%s' "${SPARKLE_KEY:?Missing Sparkle signing key}" > "$key"
+          unset SPARKLE_KEY
+          scripts/generate-appcast.py "$VERSION" --ed-key-file "$key"
+          scripts/generate-appcast.py "$VERSION" --verify
+      - name: Remove temporary signing identity
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          if test -f "$keychain"; then security delete-keychain "$keychain"; fi
+      - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" "build/Wield-${VERSION}.zip" "build/Wield-${VERSION}.zip.sha256" --verify-tag \
-            --notes-file "${RUNNER_TEMP}/notes.md" --title "Wield ${VERSION}"
+          scripts/release-body.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "build/Wield-${VERSION}.dmg" build/SHA256SUMS.txt build/appcast.xml \
+            --draft --verify-tag --title "Wield ${VERSION}" --notes-file "$RUNNER_TEMP/notes.md"

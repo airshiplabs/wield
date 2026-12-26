@@ -8,6 +8,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let chatPanel = ChatPanelController()
     private let settingsWindow = SettingsWindowController()
     private lazy var pointMode = PointModeController(reader: reader)
+    private let about = AboutWindow()
+    private lazy var updater = Updater(state: appState) { [weak self] in
+        self?.chatPanel.isOpen == true || self?.pointMode.isActive == true
+    }
+    private var updateItems: [NSMenuItem] = []
     private var statusItem: NSStatusItem?
     private var pointMenuItem: NSMenuItem?
     private var askMenuItem: NSMenuItem?
@@ -15,6 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var askHotKeyToken: HotKeyCenter.Token?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        updater.start()
+        appState.onUpdateChange = { [weak self] in
+            guard let self else { return }
+            for item in updateItems { item.title = appState.updateTitle }
+        }
         installMainMenu()
         installStatusItem()
         appState.onHotKeyChange = { [weak self] in self?.registerHotKeys() }
@@ -169,6 +179,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         askMenuItem?.title = "Ask Without Pointing  \(appState.askHotKey.display)"
     }
 
+    @objc private func showAbout() {
+        about.show(appState: appState)
+    }
+
+    @objc private func checkForUpdates() {
+        appState.checkForUpdates?()
+    }
+
+    private func addUpdateItems(to menu: NSMenu) {
+        menu.addItem(withTitle: "About Wield", action: #selector(showAbout), keyEquivalent: "").target = self
+        let item = menu.addItem(withTitle: appState.updateTitle, action: #selector(checkForUpdates), keyEquivalent: "")
+        item.target = self
+        updateItems.append(item)
+        menu.addItem(.separator())
+    }
+
     private func installStatusItem() {
         #if WIELD_TEST_HOOKS
         if Headless.isOn { return }
@@ -186,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ask.target = self
         askMenuItem = ask
         menu.addItem(.separator())
+        addUpdateItems(to: menu)
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
             .target = self
         menu.addItem(.separator())
@@ -203,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
+        addUpdateItems(to: appMenu)
         appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
             .target = self
         appMenu.addItem(.separator())
@@ -229,6 +257,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(windowItem)
 
         NSApp.mainMenu = mainMenu
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(checkForUpdates) || appState.checkForUpdates != nil
     }
 }
 
@@ -337,6 +371,9 @@ extension AppDelegate {
             "pointer": ["x": Double(pointer.x), "y": Double(pointer.y)],
             "active": NSApp.isActive,
             "windowsInView": Headless.windowsInView,
+            "version": appState.version,
+            "appMenu": NSApp.mainMenu?.items.first?.submenu?.items.map(\.title) ?? [],
+            "updatesEnabled": appState.checkForUpdates != nil,
             "pointMode": pointMode.probe,
             "panel": chatPanel.probe,
             "connections": appState.settings.connections.map(\.name),

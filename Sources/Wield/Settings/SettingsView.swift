@@ -33,6 +33,14 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("Wield") {
+                HStack {
+                    Text("Version \(appState.version)")
+                    Spacer()
+                    UpdateButton(appState: appState)
+                }
+            }
+
             Section("Permissions") {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     PermissionRow(

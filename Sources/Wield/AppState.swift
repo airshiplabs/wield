@@ -13,6 +13,17 @@ final class AppState {
     private static let askHotKeyDefaultsKey = "AskHotKey"
     private static let inputModeDefaultsKey = "DefaultInputMode"
 
+    let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+        .flatMap(AppVersion.init)?.description ?? "Unknown"
+    var checkForUpdates: (() -> Void)?
+    var availableVersion: AppVersion? {
+        didSet { onUpdateChange?() }
+    }
+    var updateTitle: String {
+        availableVersion.map { "Update Available (v\($0))…" } ?? "Check for Updates…"
+    }
+    @ObservationIgnored var onUpdateChange: (() -> Void)?
+
     var settings: ConnectionSettings {
         didSet { saveSettings() }
     }

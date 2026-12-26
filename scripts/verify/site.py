@@ -301,6 +301,11 @@ def render(evidence, chrome, origin, device, scheme):
         "200 for every request", "\n".join(responses + failures),
     )
     evidence.check(name, "no console errors, warnings, or uncaught exceptions", not problems, "none", problems or "none")
+    downloads = chrome.evaluate("""Array.from(document.querySelectorAll('a.btn--primary'),
+        link => [link.innerText.trim(), link.href])""")
+    expected = ["Download for macOS", "https://github.com/airshiplabs/wield/releases/latest"]
+    evidence.check(name, "all three download links open the latest release",
+                   downloads == [expected] * 3, [expected] * 3, downloads)
     headline = chrome.evaluate("""(() => {
       const box = document.querySelector('h1').getBoundingClientRect();
       return {text: document.querySelector('h1').textContent.trim(), top: box.top, bottom: box.bottom, width: box.width};

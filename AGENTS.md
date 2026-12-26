@@ -15,7 +15,8 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
 - `scripts/release.sh <major|minor|patch>` signs and pushes the next version
   tag. Add `-n` to print the tag and its commits without tagging.
 - `scripts/cut-changelog.sh <version>` moves the `## [Unreleased]` entries in
-  `CHANGELOG.md` to a section for that version.
+  `CHANGELOG.md` to a section for that version and sets both
+  bundle versions in `Resources/Info.plist` to the same X.Y.Z.
 - `make verify` runs every check that leaves the desktop alone. See Verify
   below.
 
@@ -28,8 +29,16 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
   is the page it points at.
 - `Sources/Wield/Trace.swift` writes what Wield shows and sends to a file, for
   the driver to read.
-- `.github/workflows/release.yml` builds, notarizes, and publishes the app
-  when a `v*` tag is pushed. Releases are never built on a local Mac.
+- `.github/workflows/release.yml` verifies signed vX.Y.Z tags, builds and
+  notarizes the app and DMG, and drafts the GitHub release. The maintainer
+  reviews and publishes as Latest after approval.
+- `scripts/sparkle.sh` verifies Sparkle's release tools. `scripts/make-dmg.sh`
+  packages the app. `scripts/generate-appcast.py` signs and verifies the
+  stapled DMG using Sparkle and OpenSSL 3 or later. `scripts/release-body.sh`
+  adds install and checksum instructions to the GitHub notes.
+- Before tagging, provision `SUPublicEDKey` and the six GitHub release
+  environment secrets listed in [Releasing](.claude/skills/releasing/SKILL.md).
+  Keep the private key out of source control.
 - `.github/workflows/desktop-checks.yml` runs `make verify-app` and `make e2e`
   on a GitHub Mac, for pull requests and on demand.
 - `.claude/skills/releasing` is the agent skill that runs a release.
@@ -195,11 +204,14 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   touched only while holding that lock.
 - A change a user of the app would notice gets a bullet under
   `## [Unreleased]` in `CHANGELOG.md`, in the same pull request.
-- No third-party dependencies.
+- Sparkle 2.9.6 for signed updates is the only third-party dependency.
+  Only the Wield target links it. WieldCore stays dependency-free.
+- Test hooks and TraceFile launches never start Sparkle. Only explicit
+  user actions may activate Settings, About or a manual update check.
 - Launch the app with `make run`, never `swift run`. macOS grants Accessibility
   to the signed bundle, not to the bare binary.
-- The chat panel must never activate Wield. Do not call `NSApp.activate`
-  outside the settings window.
+- The chat panel must never activate Wield. Use `Desktop.activateApp()`
+  for the permitted user actions.
 - Accessibility calls run on `ElementReader`'s queue, never on the main thread.
 - Before changing how `ElementReader` reads text or picks an element, print
   the accessibility tree the target app reports for that element and work

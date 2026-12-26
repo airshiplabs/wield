@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Install Wield by dragging it from the disk image to Applications.
+- See the installed version in About Wield or Settings. Wield checks for
+  updates at launch and daily. Choose Check for Updates to install a signed update.
 - Point mode: press ⌃⌥Space, hover anything on screen, and click to ask about
   it. Scroll up to widen the selection, or drag to pick a rectangle.
 - A chat panel that opens next to what you pointed at and leaves the app
@@ -24,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The connection's provider and model shown in the chat box.
 - A screenshot of what you pointed at, sent when Screen Recording is on.
 - A download for Apple silicon and Intel Macs, signed and notarized.
-- A SHA-256 checksum alongside the release ZIP.
+- A SHA-256 checksum alongside the disk image.
 
 ### Changed
 
