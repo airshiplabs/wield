@@ -39,6 +39,7 @@ jobs:
           done
           sudo killall tccd
       - name: Answer macOS's screen recording alert ahead of time
+        id: setup
         shell: python3 {0}
         run: |
           import datetime, pathlib, plistlib, subprocess
@@ -63,7 +64,7 @@ jobs:
           subprocess.run(["killall", "replayd"], check=False)
       - run: make verify-app
       - name: Run make e2e
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
           if [ -d build/Wield.app ] && codesign --verify --strict build/Wield.app; then
             export WIELD_APP=build/Wield.app

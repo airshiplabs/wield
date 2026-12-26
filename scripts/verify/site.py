@@ -182,7 +182,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 def serve():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
-    config = json.loads((harness.ROOT / "vercel.json").read_text())
+    config = json.loads((SITE / "vercel.json").read_text())
     server.headers = next(rule["headers"] for rule in config["headers"] if rule["source"] == "/(.*)")
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
