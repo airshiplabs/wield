@@ -5,7 +5,7 @@ struct UpdateButton: View {
 
     var body: some View {
         Button(appState.updateTitle) { appState.checkForUpdates?() }
-            .disabled(appState.checkForUpdates == nil)
+            .disabled(!appState.canCheckForUpdates)
             .help(appState.checkForUpdates == nil ? "Updates are unavailable in this build." : appState.updateTitle)
     }
 }

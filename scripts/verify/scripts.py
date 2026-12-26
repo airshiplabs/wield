@@ -230,6 +230,22 @@ def release(evidence, directory):
     changelog = work / "CHANGELOG.md"
     changelog.write_text(changelog.read_text().replace("## [Unreleased]\n", "## [Unreleased]\n\n- Fixed a bug.\n", 1))
     sh(work / "scripts/cut-changelog.sh", "1.2.4")
+    plist = work / "Resources/Info.plist"
+    notes = changelog.read_text()
+    correct = plistlib.loads(plist.read_bytes())
+    for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+        plist.write_bytes(plistlib.dumps({**correct, key: "1.2.3"}))
+        changelog.write_text(notes.replace("Fixed a bug.", f"Fixed {key}."))
+        commit(f"docs: changelog with stale {key}")
+        result = sh(release_script, "patch", cwd=work)
+        evidence.check(
+            name, f"stale {key} on origin/main stops the release before tagging",
+            result[0] == 1 and f"{key} on origin/main must be 1.2.4" in result[2]
+            and origin_tags() == ["v1.2.3"] and git("tag", "--list") == "v1.2.3",
+            "exit 1, version error and no new tag", shown(result),
+        )
+    plist.write_bytes(plistlib.dumps(correct))
+    changelog.write_text(notes)
     commit("docs: changelog for 1.2.4")
     commit("fix: another bug", "app.txt", "more\n")
     result = sh(release_script, "patch", cwd=work)

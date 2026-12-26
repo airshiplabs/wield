@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var askHotKeyToken: HotKeyCenter.Token?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        updater.start()
+        updater.start { [weak self] in self?.checkForUpdates() }
         appState.onUpdateChange = { [weak self] in
             guard let self else { return }
             for item in updateItems { item.title = appState.updateTitle }
@@ -180,11 +180,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showAbout() {
+        pointMode.stop()
         about.show(appState: appState)
     }
 
     @objc private func checkForUpdates() {
-        appState.checkForUpdates?()
+        pointMode.stop()
+        updater.checkManually()
     }
 
     private func addUpdateItems(to menu: NSMenu) {
@@ -262,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(checkForUpdates) || appState.checkForUpdates != nil
+        menuItem.action != #selector(checkForUpdates) || appState.canCheckForUpdates
     }
 }
 
@@ -373,7 +375,7 @@ extension AppDelegate {
             "windowsInView": Headless.windowsInView,
             "version": appState.version,
             "appMenu": NSApp.mainMenu?.items.first?.submenu?.items.map(\.title) ?? [],
-            "updatesEnabled": appState.checkForUpdates != nil,
+            "updatesEnabled": appState.canCheckForUpdates,
             "pointMode": pointMode.probe,
             "panel": chatPanel.probe,
             "connections": appState.settings.connections.map(\.name),

@@ -115,8 +115,8 @@ graph TD
 
 ### Rules that span files
 
-- The chat panel never activates Wield. Only the settings window may call
-  `NSApp.activate`.
+- The chat panel never activates Wield. Settings, About and manual update
+  checks activate the app through `Desktop.activateApp()`.
 - Accessibility calls run on `ElementReader`'s queue, never the main thread.
   A hung app must not freeze the overlay.
 - Text read from the screen is untrusted. `PromptComposer` wraps it and tells

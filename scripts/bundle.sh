@@ -103,7 +103,7 @@ if [ -n "${WIELD_SPARKLE_PUBLIC_KEY:-}" ]; then
 fi
 if [ -n "${WIELD_SPARKLE_FEED_URL:-}" ]; then
     plutil -replace SUFeedURL -string "$WIELD_SPARKLE_FEED_URL" "$plist"
-    plutil -insert WieldDevelopmentFeed -bool YES "$plist"
+    plutil -replace WieldDevelopmentFeed -bool YES "$plist"
 fi
 
 framework="${app}/Contents/Frameworks/Sparkle.framework"

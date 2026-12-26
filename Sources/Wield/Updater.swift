@@ -7,6 +7,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
     private let state: AppState
     private let busy: () -> Bool
     private var controller: SPUStandardUpdaterController?
+    private var availability: NSKeyValueObservation?
     private var lastCheck: Date?
     private var tick: Timer?
 
@@ -15,7 +16,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         self.busy = busy
     }
 
-    func start() {
+    func start(onManualCheck: @escaping () -> Void) {
         #if !WIELD_TEST_HOOKS
         let bundle = Bundle.main
         guard bundle.bundleURL.pathExtension == "app",
@@ -28,7 +29,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
               let url = URL(string: feed), let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil,
               url.scheme == "https" || (info["WieldDevelopmentFeed"] as? Bool == true
-                  && url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
+                  && url.scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host))
         else { return }
 
         let controller = SPUStandardUpdaterController(
@@ -41,7 +42,13 @@ final class Updater: NSObject, SPUUpdaterDelegate {
             return
         }
         self.controller = controller
-        state.checkForUpdates = { [weak self] in self?.checkManually() }
+        state.checkForUpdates = onManualCheck
+        availability = controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.state.canCheckForUpdates = self.controller?.updater.canCheckForUpdates == true
+            }
+        }
         checkQuietly()
         tick = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkQuietly() }
@@ -61,7 +68,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         updater.checkForUpdateInformation()
     }
 
-    private func checkManually() {
+    func checkManually() {
         guard let updater = controller?.updater, updater.canCheckForUpdates else { return }
         Desktop.activateApp()
         updater.checkForUpdates()
@@ -69,6 +76,13 @@ final class Updater: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         state.availableVersion = AppVersion(item.displayVersionString)
+    }
+
+    func updater(
+        _ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice,
+        forUpdate item: SUAppcastItem, state: SPUUserUpdateState
+    ) {
+        if choice == .skip { self.state.availableVersion = nil }
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater) {

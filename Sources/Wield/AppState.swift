@@ -15,6 +15,7 @@ final class AppState {
 
     let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
         .flatMap(AppVersion.init)?.description ?? "Unknown"
+    var canCheckForUpdates = false
     var checkForUpdates: (() -> Void)?
     var availableVersion: AppVersion? {
         didSet { onUpdateChange?() }
