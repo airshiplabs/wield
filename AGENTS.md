@@ -36,7 +36,7 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
   packages the app. `scripts/generate-appcast.py` signs and verifies the
   stapled DMG using Sparkle and OpenSSL 3 or later. `scripts/release-body.sh`
   adds install and checksum instructions to the GitHub notes.
-- Before tagging, provision `SUPublicEDKey` and the six GitHub release
+- Before tagging, verify `SUPublicEDKey` and the six GitHub release
   environment secrets listed in [Releasing](.claude/skills/releasing/SKILL.md).
   Keep the private key out of source control.
 - `.github/workflows/desktop-checks.yml` runs `make verify-app` and `make e2e`

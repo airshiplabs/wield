@@ -11,11 +11,11 @@ The workflow creates a draft. Publishing is a separate owner decision.
 
 ## Before the first release
 
-The owner runs `scripts/sparkle.sh` and then
-`.build/sparkle/sparkle-bin/generate_keys --account com.airshiplabs.wield`.
-Use this dedicated account for Wield. Back up the private key in a password
-manager. Commit only the public key printed for `SUPublicEDKey` in
-`Resources/Info.plist`. An empty key disables the updater and blocks release.
+Wield’s public key is committed as `SUPublicEDKey` in `Resources/Info.plist`.
+Use the matching private key in the owner’s login Keychain under the Sparkle
+account `com.airshiplabs.wield`. Back it up in a password manager. Keep the
+same key across releases so installed copies can verify the next update.
+An empty key disables the updater and blocks release.
 Sparkle 2.9.6 is pinned for Wield only. WieldCore has no dependencies.
 
 In GitHub's `release` environment, restrict deployments to protected `v*`
@@ -26,7 +26,8 @@ for Sparkle. Never paste private values into issues, commands or logs.
 - `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`
 - `SPARKLE_EDDSA_PRIVATE_KEY`
 
-The owner can transfer the private key from Keychain directly:
+Run `scripts/sparkle.sh` to install the pinned tools. The owner can then
+transfer the matching private key from Keychain directly:
 
 ```sh
 (

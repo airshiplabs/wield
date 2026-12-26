@@ -11,6 +11,8 @@ final class Updater: NSObject, SPUUpdaterDelegate {
     private var lastCheck: Date?
     private var tick: Timer?
 
+    var isStarted: Bool { controller != nil }
+
     init(state: AppState, busy: @escaping () -> Bool) {
         self.state = state
         self.busy = busy

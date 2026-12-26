@@ -36,7 +36,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
 
         Log.app.notice("launched; accessibility: \(Permissions.accessibilityGranted, privacy: .public), screen recording: \(Permissions.screenRecordingGranted, privacy: .public)")
-        Trace.write("launched", ["accessibility": Permissions.accessibilityGranted])
+        Trace.write("launched", [
+            "accessibility": Permissions.accessibilityGranted,
+            "updaterStarted": updater.isStarted,
+        ])
         if !Permissions.accessibilityGranted { Permissions.promptForAccessibility() }
         if !Permissions.accessibilityGranted || appState.settings.connections.isEmpty {
             showSettings()
@@ -376,6 +379,7 @@ extension AppDelegate {
             "version": appState.version,
             "appMenu": NSApp.mainMenu?.items.first?.submenu?.items.map(\.title) ?? [],
             "updatesEnabled": appState.canCheckForUpdates,
+            "updaterStarted": updater.isStarted,
             "pointMode": pointMode.probe,
             "panel": chatPanel.probe,
             "connections": appState.settings.connections.map(\.name),

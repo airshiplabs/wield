@@ -21,7 +21,7 @@
     <key>SUFeedURL</key>
     <string>https://github.com/airshiplabs/wield/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>
-    <string></string>
+    <string>iETStMBW2oWlI+L+OirP/jh2gMDZZaWFrvY1tJ173cg=</string>
     <key>SUEnableAutomaticChecks</key>
     <false/>
     <key>SUAllowsAutomaticUpdates</key>
