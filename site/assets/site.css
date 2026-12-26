@@ -113,7 +113,7 @@ kbd {
 .nav__links a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
 @media (max-width: 860px) {
   .nav__links { display: none; }
-  .nav__row { justify-content: space-between; }
+  .nav__row { justify-content: space-between; gap: 8px; }
 }
 
 .hero { position: relative; isolation: isolate; overflow: hidden; }

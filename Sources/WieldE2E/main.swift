@@ -358,6 +358,9 @@ func main() throws {
     guard let launched = poll(timeout: 15, { traceEvents().first { $0["event"] as? String == "launched" } }) else {
         throw Failure(description: "Wield did not report launching within 15 s. Is \(appURL.path) built from a tree with Trace.swift?")
     }
+    let updaterStarted = launched["updaterStarted"] as? Bool
+    check("TraceFile launch leaves Sparkle stopped", expected: "false",
+          actual: updaterStarted.map(String.init) ?? "missing", updaterStarted == false)
     guard launched["accessibility"] as? Bool == true else {
         throw Failure(description: "Wield has no Accessibility access. Run `make run`, grant it in System Settings, then rerun.")
     }

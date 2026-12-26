@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Usage: scripts.py
+"""Usage: scripts.py [--package]
 
 Checks the release scripts against a throwaway git repository in a temporary
 directory, checks that every script parses, and checks the desktop lock
 against a lock file of its own and that it refuses by default. Writes an evidence folder under
 build/verify/evidence/. Nothing is fetched, tagged, or pushed in this
-repository, and the pointer is not touched.
+repository, and the pointer is not touched. With --package, use the universal
+app already built by the pull request workflow and run just syntax and packaging.
 
 Exit status: 0 when every check passed, 1 when any failed, 2 when none failed
 but some could not run."""
 
+import base64
 import datetime
+import hashlib
 import os
 import pathlib
+import plistlib
+import re
 import shutil
 import signal
 import subprocess
@@ -117,7 +122,9 @@ def release_notes(evidence):
 
 def copy_scripts(directory):
     (directory / "scripts").mkdir(parents=True)
-    for script in ("release.sh", "release-notes.sh", "cut-changelog.sh"):
+    (directory / "Resources").mkdir()
+    shutil.copy2(harness.ROOT / "Resources/Info.plist", directory / "Resources/Info.plist")
+    for script in ("release.sh", "release-notes.sh", "cut-changelog.sh", "check-version.sh"):
         shutil.copy2(SCRIPTS / script, directory / "scripts" / script)
 
 
@@ -126,9 +133,19 @@ def cut_changelog(evidence, directory):
     copy_scripts(directory)
     changelog = directory / "CHANGELOG.md"
     changelog.write_text(CHANGELOG)
+    plist = directory / "Resources/Info.plist"
+    before = plist.read_bytes()
+    for value in ["1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.03", "1.2.3-beta", "1.2.3\n", "1.2.3"]:
+        result = sh(directory / "scripts/cut-changelog.sh", value)
+        evidence.check(name, "rejects invalid or duplicate %r without edits" % value,
+                       result[0] != 0 and changelog.read_text() == CHANGELOG and plist.read_bytes() == before,
+                       "nonzero and unchanged files", shown(result))
     today = datetime.date.today().isoformat()
     result = sh(directory / "scripts/cut-changelog.sh", "1.3.0")
     cut = changelog.read_text()
+    info = plistlib.loads(plist.read_bytes())
+    versions = [info["CFBundleShortVersionString"], info["CFBundleVersion"]]
+    evidence.check(name, "updates both bundle versions", versions == ["1.3.0"] * 2, ["1.3.0"] * 2, versions)
     evidence.check(
         name, "moves the Unreleased entries under a dated heading for the version",
         result[0] == 0 and "## [Unreleased]\n\n## [1.3.0] - %s\n\n### Added\n\n- New thing.\n\n## [1.2.3]" % today in cut,
@@ -184,6 +201,7 @@ def release(evidence, directory):
 
     commit("feat: first version", "CHANGELOG.md", CHANGELOG.replace("### Added\n\n- New thing.\n\n", ""))
     git("tag", "-s", "v1.2.3", "-m", "1.2.3")
+    git("tag", "-v", "v1.2.3")
     git("push", "origin", "refs/tags/v1.2.3")
 
     result = sh(release_script, "-n", "patch", cwd=work)
@@ -212,6 +230,22 @@ def release(evidence, directory):
     changelog = work / "CHANGELOG.md"
     changelog.write_text(changelog.read_text().replace("## [Unreleased]\n", "## [Unreleased]\n\n- Fixed a bug.\n", 1))
     sh(work / "scripts/cut-changelog.sh", "1.2.4")
+    plist = work / "Resources/Info.plist"
+    notes = changelog.read_text()
+    correct = plistlib.loads(plist.read_bytes())
+    for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+        plist.write_bytes(plistlib.dumps({**correct, key: "1.2.3"}))
+        changelog.write_text(notes.replace("Fixed a bug.", f"Fixed {key}."))
+        commit(f"docs: changelog with stale {key}")
+        result = sh(release_script, "patch", cwd=work)
+        evidence.check(
+            name, f"stale {key} on origin/main stops the release before tagging",
+            result[0] == 1 and f"{key} on origin/main must be 1.2.4" in result[2]
+            and origin_tags() == ["v1.2.3"] and git("tag", "--list") == "v1.2.3",
+            "exit 1, version error and no new tag", shown(result),
+        )
+    plist.write_bytes(plistlib.dumps(correct))
+    changelog.write_text(notes)
     commit("docs: changelog for 1.2.4")
     commit("fix: another bug", "app.txt", "more\n")
     result = sh(release_script, "patch", cwd=work)
@@ -232,6 +266,83 @@ def release(evidence, directory):
     evidence.check(name, "the pushed tag carries a valid signature", signature[0] == 0, "git tag -v exits 0", shown(signature))
     points_at = (git("rev-parse", "v1.2.4^{commit}"), git("rev-parse", "origin/main"))
     evidence.check(name, "the tag points at the newest commit on origin/main", points_at[0] == points_at[1], points_at[1], points_at[0])
+
+
+def package(evidence, directory):
+    # Isolate the output and test key from the developer's app and release files.
+    copy_scripts(directory)
+    scripts = directory / "scripts"
+    for script in ["make-dmg.sh", "sparkle.sh", "generate-appcast.py", "release-body.sh"]:
+        shutil.copy2(SCRIPTS / script, scripts / script)
+    archive = directory / "wrong.tar.xz"
+    archive.write_bytes(b"incorrect archive")
+    result = sh(scripts / "sparkle.sh", archive)
+    evidence.check("package", "rejects a wrong Sparkle hash before extraction",
+                   result[0] != 0 and "SHA-256 mismatch" in result[2], "SHA-256 mismatch", shown(result))
+    harness.run(SCRIPTS / "sparkle.sh")
+    (directory / ".build/sparkle/sparkle-bin").symlink_to(harness.ROOT / ".build/sparkle/sparkle-bin")
+    build = directory / "build"
+    if sys.argv[1:] == ["--package"]:
+        build.mkdir()
+        harness.run("ditto", harness.ROOT / "build/Wield.app", build / "Wield.app")
+    else:
+        harness.run("env", "WIELD_SIGN_IDENTITY=-", f"WIELD_PACKAGE_TEST_DIR={build}", SCRIPTS / "bundle.sh")
+    plist = directory / "Resources/Info.plist"
+    info = plistlib.loads(plist.read_bytes())
+    version = info["CFBundleVersion"]
+    (directory / "CHANGELOG.md").write_text(f"## [{version}]\n\n### Added\n\n- A & B <update>.\n")
+    harness.run("env", "WIELD_SIGN_IDENTITY=-", scripts / "make-dmg.sh", version)
+    dmg = build / f"Wield-{version}.dmg"
+    checksum = hashlib.sha256(dmg.read_bytes()).hexdigest()
+    expected = f"{checksum}  {dmg.name}"
+    actual = (build / "SHA256SUMS.txt").read_text().strip()
+    evidence.check("package", "the DMG matches its published checksum", actual == expected, expected, actual)
+    notes = harness.run(scripts / "release-body.sh", version).stdout
+    evidence.check("package", "release notes include installation, Team ID and checksum",
+                   all(value in notes for value in ["## Install", "S83BW9J7XW", checksum, "shasum -a 256 -c"]),
+                   "instructions and checksum", notes)
+
+    # Sparkle accepts the base64 seed. OpenSSL exports the public half as DER.
+    private = directory / "key"
+    der = subprocess.check_output(["openssl", "genpkey", "-algorithm", "ED25519", "-outform", "DER"])
+    public = subprocess.check_output(["openssl", "pkey", "-inform", "DER", "-pubout", "-outform", "DER"], input=der)
+    private.touch(mode=0o600)
+    private.write_bytes(base64.b64encode(der[-32:]))
+    info["SUPublicEDKey"] = base64.b64encode(public[-32:]).decode()
+    plist.write_bytes(plistlib.dumps(info))
+    generator = scripts / "generate-appcast.py"
+    harness.run(generator, version, "--ed-key-file", private)
+    feed = build / "appcast.xml"
+    xml = feed.read_text()
+    result = sh(generator, version, "--verify")
+    evidence.check("package", "OpenSSL verifies Sparkle's DMG signature and Markdown survives XML",
+                   result[0] == 0 and "A &amp; B &lt;update&gt;" in xml, "exit 0 and escaped notes", shown(result))
+
+    def rejects(label, error):
+        result = sh(generator, version, "--verify")
+        evidence.check("package", label, result[0] != 0 and error in result[2], error, shown(result))
+
+    for field, value, error in [
+        ("SUPublicEDKey", "", "invalid Ed25519"),
+        ("SUFeedURL", "http://localhost/appcast.xml", "HTTPS release feed"),
+        ("CFBundleVersion", "1", "version mismatch"),
+    ]:
+        plist.write_bytes(plistlib.dumps({**info, field: value}))
+        rejects("rejects invalid " + field, error)
+    plist.write_bytes(plistlib.dumps(info))
+    feed.write_text(xml.replace("https://", "http://"))
+    rejects("rejects non-HTTPS enclosure", "HTTPS release DMG")
+    feed.write_text(re.sub(r' sparkle:edSignature="[^"]+"', "", xml))
+    rejects("rejects missing signature", "invalid Ed25519")
+    feed.write_text(xml)
+    plist.write_bytes(plistlib.dumps(dict(info, SUPublicEDKey=base64.b64encode(os.urandom(32)).decode())))
+    rejects("rejects another public key", "pkeyutl")
+    plist.write_bytes(plistlib.dumps(info))
+    with dmg.open("r+b") as image:
+        first = image.read(1)
+        image.seek(0)
+        image.write(bytes([first[0] ^ 1]))
+    rejects("rejects same-length changes to the DMG", "pkeyutl")
 
 
 def desktop_permit(evidence, directory):
@@ -310,9 +421,14 @@ def attempt(evidence, name, body):
 def main():
     evidence = harness.Evidence("scripts", NOT_COVERED)
     attempt(evidence, "syntax", lambda: syntax(evidence))
+    if sys.argv[1:] == ["--package"]:
+        with tempfile.TemporaryDirectory(prefix="wield-package.") as temp:
+            attempt(evidence, "package", lambda: package(evidence, pathlib.Path(temp)))
+        return evidence.write()
     attempt(evidence, "release-notes", lambda: release_notes(evidence))
     with tempfile.TemporaryDirectory(prefix="wield-verify-scripts.") as temporary:
         directory = pathlib.Path(temporary)
+        attempt(evidence, "package", lambda: package(evidence, directory / "package"))
         attempt(evidence, "cut-changelog", lambda: cut_changelog(evidence, directory / "cut"))
         attempt(evidence, "release", lambda: release(evidence, directory / "release"))
         attempt(evidence, "desktop-permit", lambda: desktop_permit(evidence, directory / "desktop-permit"))

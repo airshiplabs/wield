@@ -18,6 +18,7 @@ import base64
 import datetime
 import json
 import os
+import plistlib
 import re
 import shutil
 import signal
@@ -371,6 +372,16 @@ def app_in_the_way(run):
 
 def launch(run):
     state = run.wield.state()
+    source = plistlib.loads((harness.ROOT / "Resources/Info.plist").read_bytes())
+    run.e.check(
+        "launch", "About Wield and Check for Updates appear with updates disabled in the verifier",
+        {"About Wield", "Check for Updates…"}.issubset(state["appMenu"]) and not state["updatesEnabled"]
+        and state["version"] == source["CFBundleShortVersionString"],
+        "About, manual check and version " + source["CFBundleShortVersionString"],
+        [state["appMenu"], state["updatesEnabled"], state["version"]],
+    )
+    run.e.check("launch", "the hooked app never starts Sparkle", state["updaterStarted"] is False,
+                False, state["updaterStarted"])
     running = harness.process_name(run.session["pids"]["WieldVerify"])
     shared, built = cdhash(harness.SHARED_APP), cdhash(harness.WIELD_APP)
     run.e.check(
@@ -837,6 +848,27 @@ def shipped_build(evidence):
     signed = harness.run("codesign", "--verify", "--strict", app, check=False)
     evidence.check(name, "the shipped app's signature verifies", signed.returncode == 0, "exit 0", signed.stderr.strip() or "exit 0")
 
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    version = info["CFBundleShortVersionString"]
+    evidence.check(name, "bundle versions match", version == info["CFBundleVersion"],
+                   version, info["CFBundleVersion"])
+    feed = "https://github.com/airshiplabs/wield/releases/latest/download/appcast.xml"
+    evidence.check(name, "the app checks the HTTPS feed quietly", info["SUFeedURL"] == feed
+                   and info["SUEnableAutomaticChecks"] is False and info["SUAllowsAutomaticUpdates"] is False,
+                   feed, info["SUFeedURL"])
+    source = plistlib.loads((harness.ROOT / "Resources/Info.plist").read_bytes())
+    key = info["SUPublicEDKey"]
+    size = len(base64.b64decode(key, validate=True))
+    evidence.check(name, "the bundle contains Wield's 32-byte Sparkle public key",
+                   key == source["SUPublicEDKey"] and size == 32, "32 bytes matching Resources/Info.plist",
+                   f"{size} bytes, matches source: {key == source['SUPublicEDKey']}")
+    framework = app / "Contents/Frameworks/Sparkle.framework"
+    for helper in ["", "XPCServices/Installer.xpc", "XPCServices/Downloader.xpc", "Autoupdate", "Updater.app"]:
+        path = framework / "Versions/Current" / helper if helper else framework
+        harness.run("codesign", "--verify", "--strict", path)
+        rights = harness.run("codesign", "-d", "--entitlements", "-", "--xml", path).stdout
+        evidence.check(name, (helper or "Sparkle.framework") + " signed without Wield's microphone entitlement",
+                       "com.apple.security.device.audio-input" not in rights, "no microphone", rights or "none")
     markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection"]
 
     def hook_strings(path):

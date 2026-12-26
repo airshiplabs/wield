@@ -11,7 +11,7 @@ stop:
 	while pgrep -x Wield >/dev/null; do sleep 0.1; done
 
 test:
-	swift test
+	swift test --disable-keychain --force-resolved-versions
 
 e2e:
 	scripts/e2e.sh

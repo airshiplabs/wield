@@ -1,7 +1,7 @@
 #!/bin/sh
 # Usage: scripts/release.sh [-n] <major|minor|patch>
 # Signs a tag for the next version on origin/main and pushes it. The Release
-# workflow builds and publishes the app from that tag.
+# workflow builds and drafts a release of the app from that tag.
 # Stops unless the newest commit on origin/main is the one that added the
 # version's entry to CHANGELOG.md. scripts/cut-changelog.sh writes that entry.
 # With -n, prints the next tag and the commits it would release, and stops.
@@ -25,7 +25,7 @@ esac
 git fetch --quiet origin main --tags
 
 last=$(git tag --list 'v*' --sort=-v:refname |
-    grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+    grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | head -n 1)
 version=${last#v}
 IFS=. read -r major minor patch <<EOF
 ${version:-0.0.0}
@@ -61,6 +61,14 @@ if [ "$changelog_commit" != "$(git rev-parse origin/main)" ]; then
     echo "error: origin/main has commits after the changelog entry for ${next}." >&2
     exit 1
 fi
+
+for key in CFBundleShortVersionString CFBundleVersion; do
+    value=$(git show origin/main:Resources/Info.plist | plutil -extract "$key" raw -)
+    if [ "$value" != "$next" ]; then
+        echo "error: $key on origin/main must be $next" >&2
+        exit 1
+    fi
+done
 
 git tag -s "$tag" -m "Wield ${next}" origin/main
 if ! git tag -v "$tag" >/dev/null 2>&1; then

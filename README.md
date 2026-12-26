@@ -2,14 +2,19 @@
 
 Point at anything on your Mac and ask about it.
 
-Website: <https://getwield.ai>
+[Download for macOS](https://github.com/airshiplabs/wield/releases/latest) ·
+[Build from source](#build-and-run) · [Website](https://getwield.ai)
+
+Open the DMG and drag Wield to Applications. Requires macOS 14 or later
+on Apple silicon or Intel. Wield checks for updates at launch and daily.
+Choose **Check for Updates…** in the menu bar to review and install one.
 
 Press a shortcut, hover something in any app, and click. A small chat panel
 opens next to it. Your question goes to the model or command you chose, along
 with the text you pointed at. The app you pointed at stays in front.
 
-Wield is a native menu-bar app written in Swift. It has no third-party
-dependencies. MIT licensed.
+Wield is a native menu-bar app written in Swift. It uses Sparkle 2.9.6
+for signed updates. WieldCore has no third-party dependencies. MIT licensed.
 
 ## Build and run
 
@@ -110,8 +115,8 @@ graph TD
 
 ### Rules that span files
 
-- The chat panel never activates Wield. Only the settings window may call
-  `NSApp.activate`.
+- The chat panel never activates Wield. Settings, About and manual update
+  checks activate the app through `Desktop.activateApp()`.
 - Accessibility calls run on `ElementReader`'s queue, never the main thread.
   A hung app must not freeze the overlay.
 - Text read from the screen is untrusted. `PromptComposer` wraps it and tells
@@ -124,28 +129,17 @@ graph TD
 
 ## Release
 
-```sh
-scripts/release.sh minor
-```
-
-This signs a tag for the next version on `origin/main` and pushes it.
-`.github/workflows/release.yml` builds a universal app from that tag, signs
-and notarizes it, and attaches it to a GitHub release. The workflow reads its
-secrets from the `release` environment, which only `v*` tags can use.
-
-- **The tag is the version.** The workflow writes it into the bundled
-  `Info.plist`, so a release needs no version-bump commit. Local builds keep
-  the version in `Resources/Info.plist`.
-- **Release notes come from `CHANGELOG.md`, not from commit subjects.** Pull
-  requests add bullets under `## [Unreleased]`. `scripts/cut-changelog.sh`
-  moves them to a version section in a pull request of its own, and merging
-  that pull request approves the release. `scripts/release.sh` stops unless
-  that commit is the newest on `origin/main`, so the notes match the tag.
-- **The tag is signed on a developer's Mac, not in the workflow.** A workflow
-  cannot sign with a person's key. The workflow stops unless the tag is signed
-  by a key in `.github/release-signers` on `main`.
-- **One universal binary, not one download per chip.** Nobody has to know
-  which Mac they have.
+1. Use `scripts/release.sh -n minor` to preview the next signed tag.
+   The first release targets `v0.1.0`.
+2. Run `scripts/cut-changelog.sh X.Y.Z` to move the Unreleased notes
+   and set both bundle versions. Submit both files together for review.
+3. After approval, `scripts/release.sh minor` signs and pushes the tag
+   from the changelog commit on `origin/main`. The Release workflow
+   verifies the signature against `.github/release-signers` on main.
+4. GitHub builds and notarizes Wield and its universal DMG. Review the
+   draft release, checksum, and signed update feed before publishing as
+   Latest. See the [release guide](.claude/skills/releasing/SKILL.md)
+   for key setup and verification.
 
 ## Speed
 
