@@ -1,0 +1,22 @@
+rules:
+  - id: swift-keychain-access
+    languages: [swift]
+    severity: ERROR
+    message: Keep Keychain items protected while the device is locked.
+    pattern-either:
+      - pattern: kSecAttrAccessibleAlways
+      - pattern: kSecAttrAccessibleAlwaysThisDeviceOnly
+
+  - id: python-verified-https
+    languages: [python]
+    severity: ERROR
+    message: Use the default HTTPS context to verify certificates.
+    pattern: ssl._create_unverified_context(...)
+
+  - id: site-no-eval
+    languages: [javascript]
+    severity: ERROR
+    message: Keep scripts compatible with the site's Content Security Policy.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)

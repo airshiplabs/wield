@@ -9,7 +9,7 @@ on:
       - Package.swift
       - Resources/**
       - Sources/**
-      - Tests/EndToEnd/**
+      - Tests/**
       - scripts/bundle.sh
       - scripts/e2e.sh
       - scripts/verify/**
@@ -30,6 +30,7 @@ jobs:
       WIELD_SIGN_IDENTITY: '-'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: swift test
       - name: Let Wield read and record this runner's screen
         run: |
           for service in kTCCServiceAccessibility kTCCServiceScreenCapture; do
@@ -38,6 +39,7 @@ jobs:
           done
           sudo killall tccd
       - name: Answer macOS's screen recording alert ahead of time
+        id: setup
         shell: python3 {0}
         run: |
           import datetime, pathlib, plistlib, subprocess
@@ -62,7 +64,7 @@ jobs:
           subprocess.run(["killall", "replayd"], check=False)
       - run: make verify-app
       - name: Run make e2e
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
           if [ -d build/Wield.app ] && codesign --verify --strict build/Wield.app; then
             export WIELD_APP=build/Wield.app
