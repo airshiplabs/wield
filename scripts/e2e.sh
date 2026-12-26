@@ -13,5 +13,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 [ -n "${WIELD_APP:-}" ] || scripts/bundle.sh
-swift build --product WieldE2E
-exec scripts/verify/with-desktop "$(swift build --product WieldE2E --show-bin-path)/WieldE2E"
+set -- -c release --arch "$(uname -m)" --product WieldE2E
+swift build "$@"
+bin_path=$(swift build "$@" --show-bin-path)
+exec scripts/verify/with-desktop "${bin_path}/WieldE2E"

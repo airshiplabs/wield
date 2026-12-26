@@ -530,17 +530,34 @@ func main() throws {
     wait(0.5)
 
     // 9. Safari reports a page selection differently from Chromium, so select there too.
+    let safariID = "com.apple.Safari"
+    let safariWasRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: safariID).isEmpty
     try run("/usr/bin/open", ["-a", "Safari", fixtureURL.path])
+    guard let safari = poll(timeout: 10, { NSRunningApplication.runningApplications(withBundleIdentifier: safariID).first })
+    else { throw Failure(description: "Safari did not launch within 10 s") }
     defer {
-        let closeFixtureTabs = """
-            tell application "Safari" to repeat with w in windows
-                close (every tab of w whose URL contains "\(fixtureURL.lastPathComponent)")
-            end repeat
-            """
-        try? run("/usr/bin/osascript", ["-e", closeFixtureTabs])
+        if safariWasRunning {
+            let closeFixture = """
+                on run argv
+                    set fixtureAddress to item 1 of argv
+                    with timeout of 5 seconds
+                        tell application "Safari" to repeat with w in windows
+                            close (every tab of w whose URL is fixtureAddress)
+                        end repeat
+                    end timeout
+                end run
+                """
+            try? run("/usr/bin/osascript", ["-e", closeFixture, fixtureURL.absoluteString])
+        } else {
+            // The runner has no Automation grant. Quit only the instance we started.
+            let pid = safari.processIdentifier
+            safari.terminate()
+            let exited = poll(timeout: 5) { kill(pid, 0) == -1 && errno == ESRCH ? true : nil }
+            check("Safari launched for the fixture quits", expected: "exited",
+                  actual: exited == true ? "exited" : "still running", exited == true)
+        }
     }
     guard
-        let safari = poll(timeout: 10, { NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").first }),
         let safariText = poll(timeout: 20, { descendants(axApp(safari.processIdentifier)).first { ownText($0) == sentence } }),
         let safariFrame = frame(safariText)
     else { throw Failure(description: "the fixture did not open in Safari within 20 s") }
