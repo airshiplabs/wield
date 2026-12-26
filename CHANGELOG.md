@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The connection's provider and model shown in the chat box.
 - A screenshot of what you pointed at, sent when Screen Recording is on.
 - A download for Apple silicon and Intel Macs, signed and notarized.
+- A SHA-256 checksum alongside the release ZIP.
 
 ### Changed
 
@@ -31,8 +32,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Wield escapes the tags that mark the start and end of pointed text when
-  they appear in captured text or window details. Each detail stays on one line.
+- Wield skips password text and text fields whose security status macOS
+  cannot report.
+- Mixed-case and spaced prompt tags in screen text and window details are
+  escaped, including tags with invisible characters or alternate angle brackets.
+- Pointing at Wield’s Settings window no longer crashes the app.
+- Screenshots leave out Wield’s overlay and chat panel even when they appear
+  during capture.
 - The connection menu example on getwield.ai fits narrow phone screens.
 - Pointing at a bulleted list item now shows the item's text in the label
   instead of only the bullet.

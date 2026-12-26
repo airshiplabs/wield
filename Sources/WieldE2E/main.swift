@@ -76,7 +76,8 @@ func role(_ element: AXUIElement) -> String {
 }
 
 func ownText(_ element: AXUIElement) -> String? {
-    [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
+    guard SecureFieldGate.allowsText(of: element) else { return nil }
+    return [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
         .compactMap { attribute(element, $0) as? String }
         .first { !$0.allSatisfy(\.isWhitespace) }
 }
@@ -571,6 +572,29 @@ func main() throws {
     else { throw Failure(description: "the fixture did not open in Safari within 20 s") }
     safari.activate()
     wait(1)
+    // Verify the browser's actual subrole before checking Wield's capture.
+    guard let password = descendants(axApp(safari.processIdentifier)).first(where: {
+        attribute($0, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole
+    }), let passwordFrame = frame(password) else {
+        throw Failure(description: "Safari did not expose the fixture password as AXSecureTextField")
+    }
+    let passwordPoint = CGPoint(x: passwordFrame.midX, y: passwordFrame.midY)
+    pressKey(spaceKey, flags: [.maskControl, .maskAlternate])
+    wait(0.5)
+    let passwordHover = hover(passwordPoint) { near(traceFrame($0), passwordFrame) }
+    check("Safari password: outline the field without a snippet",
+          expected: "field outline and empty snippet", actual: describe(traceFrame(passwordHover)),
+          near(traceFrame(passwordHover), passwordFrame) && passwordHover["snippet"] as? String == "")
+    let beforePassword = traceEvents().count
+    click(at: passwordPoint)
+    let passwordContext = poll(timeout: 5) {
+        traceEvents().dropFirst(beforePassword).last { $0["event"] as? String == "context" }
+    }
+    check("Safari password: capture no text", expected: "empty text", actual: "checked context",
+          passwordContext?["text"] as? String == "")
+    pressKey(escapeKey, pid: wieldPID)
+    wait(0.5)
+
     let safariShot = safariFrame.insetBy(dx: -200, dy: -150)
     let safariEnd = CGPoint(x: safariFrame.maxX - 1, y: safariFrame.midY)
     drag(from: CGPoint(x: safariFrame.minX + 1, y: safariFrame.midY), to: safariEnd)
