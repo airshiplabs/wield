@@ -9,7 +9,7 @@ on:
       - Package.swift
       - Resources/**
       - Sources/**
-      - Tests/EndToEnd/**
+      - Tests/**
       - scripts/bundle.sh
       - scripts/e2e.sh
       - scripts/verify/**
@@ -30,6 +30,7 @@ jobs:
       WIELD_SIGN_IDENTITY: '-'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: swift test
       - name: Let Wield read and record this runner's screen
         run: |
           for service in kTCCServiceAccessibility kTCCServiceScreenCapture; do

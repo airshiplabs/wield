@@ -40,7 +40,7 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
 - `scripts/verify` holds the verifiers, the stub model, and `wieldctl`.
 - `site/` is the website at getwield.ai. Vercel serves it and runs the
   domain's DNS (nameservers `ns1.vercel-dns.com`, `ns2.vercel-dns.com`). The
-  repo holds no Vercel config; deploys are set up in Vercel.
+  root `vercel.json` sets response headers. Deploys are set up in Vercel.
 
 ## End-to-end check
 

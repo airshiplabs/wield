@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Wield escapes the tags that mark the start and end of pointed text when
+  they appear in captured text or window details. Each detail stays on one line.
 - The connection menu example on getwield.ai fits narrow phone screens.
 - Pointing at a bulleted list item now shows the item's text in the label
   instead of only the bullet.

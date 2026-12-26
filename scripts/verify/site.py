@@ -10,6 +10,7 @@ but some could not run."""
 
 import base64
 import fcntl
+from html.parser import HTMLParser
 import http.server
 import json
 import os
@@ -170,18 +171,47 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *arguments, **options):
         super().__init__(*arguments, directory=str(SITE), **options)
 
+    def end_headers(self):
+        for header in self.server.headers:
+            self.send_header(header["key"], header["value"])
+        super().end_headers()
+
     def log_message(self, *arguments):
         pass
 
 
 def serve():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+    config = json.loads((harness.ROOT / "vercel.json").read_text())
+    server.headers = next(rule["headers"] for rule in config["headers"] if rule["source"] == "/(.*)")
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
+class InlineCode(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.found = []
+
+    def handle_starttag(self, tag, attrs):
+        line, _ = self.getpos()
+        if tag == "style" or (tag == "script" and not dict(attrs).get("src")):
+            self.found.append("line %d: <%s>" % (line, tag))
+        for name, _ in attrs:
+            if name.startswith("on") or name == "style":
+                self.found.append("line %d: %s attribute" % (line, name))
+
+
 def files_on_disk(evidence, html):
     name = "files"
+    for page in sorted(SITE.rglob("*.html")):
+        inline = InlineCode()
+        inline.feed(page.read_text())
+        inline.close()
+        evidence.check(
+            name, "%s has no inline scripts, styles or event handlers" % page.relative_to(SITE),
+            not inline.found, "none", inline.found or "none",
+        )
     local = sorted({
         reference for reference in re.findall(r'(?:href|src)="([^"#][^"]*)"', html)
         if not re.match(r"[a-z]+:", reference)

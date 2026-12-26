@@ -22,20 +22,30 @@ public enum PromptComposer {
         return instructions + "\n\n" + describe(context, image: image)
     }
 
+    private static func escapeTags(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: contentOpenTag, with: "<\\pointed_content>", options: .literal)
+            .replacingOccurrences(of: contentCloseTag, with: "<\\/pointed_content>", options: .literal)
+    }
+
+    private static func metadata(_ value: String) -> String {
+        escapeTags(value).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: " ")
+    }
+
     public static func describe(_ context: PointContext, image: ImageLocation) -> String {
-        var lines = ["The user pointed at this on their screen.", "App: \(context.appName)"]
+        var lines = ["The user pointed at this on their screen.", "App: \(metadata(context.appName))"]
         if let windowTitle = context.windowTitle, !windowTitle.isEmpty {
-            lines.append("Window: \(windowTitle)")
+            lines.append("Window: \(metadata(windowTitle))")
         }
         if let documentURL = context.documentURL, !documentURL.isEmpty {
-            lines.append("Document: \(documentURL)")
+            lines.append("Document: \(metadata(documentURL))")
         }
         if let role = context.role, !role.isEmpty {
-            lines.append("Element: \(role)")
+            lines.append("Element: \(metadata(role))")
         }
         if let text = context.text, !text.isEmpty {
             lines.append(contentOpenTag)
-            lines.append(text.replacingOccurrences(of: contentCloseTag, with: "<\\/pointed_content>"))
+            lines.append(escapeTags(text))
             lines.append(contentCloseTag)
         }
         switch image {

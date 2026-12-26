@@ -9,7 +9,9 @@ struct ControlError: LocalizedError {
     }
 }
 
+/// Only the user running the verification app may send it commands.
 enum ControlServer {
+    private static let maxRequestBytes = 1 << 20
     typealias Handler = @MainActor @Sendable (Data) async -> Data
 
     static func start(socketPath: String, handler: @escaping Handler) throws {
@@ -30,15 +32,31 @@ enum ControlServer {
             }
         }
         guard bound == 0 else { throw ControlError("bind \(socketPath): \(lastError)") }
+        guard chmod(socketPath, 0o600) == 0 else {
+            let error = ControlError("chmod \(socketPath): \(lastError)")
+            close(listener)
+            unlink(socketPath)
+            throw error
+        }
         guard listen(listener, 8) == 0 else { throw ControlError("listen: \(lastError)") }
 
         Thread.detachNewThread {
             while true {
                 let client = accept(listener, nil, nil)
                 guard client >= 0 else { continue }
+                var uid: uid_t = 0
+                var gid: gid_t = 0
+                guard getpeereid(client, &uid, &gid) == 0, uid == geteuid() else {
+                    close(client)
+                    continue
+                }
                 var on: Int32 = 1
                 setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
                 let request = readLine(from: client)
+                guard !request.isEmpty else {
+                    close(client)
+                    continue
+                }
                 Task {
                     write(await handler(request) + [0x0A], to: client)
                     close(client)
@@ -54,12 +72,14 @@ enum ControlServer {
     private static func readLine(from client: Int32) -> Data {
         var line = Data()
         var chunk = [UInt8](repeating: 0, count: 4096)
-        while !line.contains(0x0A) {
+        while true {
             let count = read(client, &chunk, chunk.count)
-            guard count > 0 else { break }
-            line.append(contentsOf: chunk[..<count])
+            guard count > 0 else { return Data() }
+            let part = chunk[..<count].prefix { $0 != 0x0A }
+            guard line.count + part.count <= maxRequestBytes else { return Data() }
+            line.append(contentsOf: part)
+            if part.count < count { return line }
         }
-        return line
     }
 
     private static func write(_ data: Data, to client: Int32) {
