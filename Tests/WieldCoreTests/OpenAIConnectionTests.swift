@@ -108,6 +108,33 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         #expect(system.contains("screenshot of what they pointed at is attached"))
     }
 
+    @Test func imageIsAttachedToTheLastUserMessageOnlyWhenAccepted() throws {
+        var twoTurns = request
+        twoTurns.allowsActions = true
+        twoTurns.context?.picture = ScreenPicture(
+            png: Data([1, 2, 3]), pixelWidth: 3, pixelHeight: 1,
+            topLeftRect: CGRect(x: 0, y: 0, width: 3, height: 1), coverage: .pointedArea
+        )
+        twoTurns.messages = [
+            ChatMessage(role: .user, text: "what changed?"),
+            ChatMessage(role: .assistant, text: "Clicking it."),
+            ChatMessage(role: .user, text: PromptComposer.lookNote),
+        ]
+        let data = try OpenAICompatibleConnection.requestBody(for: twoTurns, model: "test-model", acceptsImages: true)
+        let twoTurnBody = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let messages = try #require(twoTurnBody["messages"] as? [[String: Any]])
+        #expect(messages[1]["content"] as? String == "what changed?")
+        let parts = try #require(messages.last?["content"] as? [[String: Any]])
+        #expect(parts.first?["text"] as? String == PromptComposer.lookNote)
+        let imageURL = try #require((parts.last?["image_url"] as? [String: Any])?["url"] as? String)
+        #expect(imageURL == "data:image/png;base64,AQID")
+        let system = try #require(messages.first?["content"] as? String)
+        #expect(system.contains("screenshot of what they pointed at is attached"))
+
+        let withoutImages = try #require(try body(acceptsImages: false)["messages"] as? [[String: Any]])
+        #expect(withoutImages.last?["content"] as? String == "what changed?")
+    }
+
     @Test func streamedDeltasArriveInOrderAndStopAtDone() async throws {
         let sse = """
             data: {"choices":[{"delta":{"role":"assistant"}}]}

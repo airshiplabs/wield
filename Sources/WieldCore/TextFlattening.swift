@@ -1,6 +1,18 @@
 import Foundation
 
 public enum TextFlattening {
+    static func appName(_ raw: String) -> String {
+        var clean = ""
+        for scalar in raw.unicodeScalars.prefix(256) {
+            if scalar.properties.isWhitespace { clean.append(" ") }
+            else if scalar.properties.generalCategory != .control, scalar.properties.generalCategory != .format,
+                    scalar != "<", scalar != "＜", scalar != "﹤" {
+                clean.unicodeScalars.append(scalar)
+            }
+        }
+        return snippet(clean, limit: PointControl.labelLimit)
+    }
+
     public static func flatten(_ fragments: [String], limit: Int) -> String? {
         var kept: [String] = []
         for fragment in fragments {
@@ -33,6 +45,18 @@ public enum TextFlattening {
 
     public static func hasWords(_ text: String) -> Bool {
         text.contains { $0.isLetter || $0.isNumber }
+    }
+
+    /// Trims whitespace and newlines from both ends of `text`, which starts at UTF-16 offset
+    /// `location`, and returns the kept text with its own start.
+    public static func trimmedRange(_ text: String, location: Int) -> (location: Int, text: String) {
+        let units = text as NSString
+        let kept = CharacterSet.whitespacesAndNewlines.inverted
+        let first = units.rangeOfCharacter(from: kept)
+        guard first.location != NSNotFound else { return (location, "") }
+        let last = units.rangeOfCharacter(from: kept, options: .backwards)
+        let range = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
+        return (location + first.location, units.substring(with: range))
     }
 
     static func truncate(_ text: String, limit: Int) -> String {

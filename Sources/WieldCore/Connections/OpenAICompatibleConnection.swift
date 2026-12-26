@@ -26,15 +26,19 @@ public struct OpenAICompatibleConnection: Connection {
         model: String,
         acceptsImages: Bool
     ) throws -> Data {
-        let imagePNG = acceptsImages ? request.context?.imagePNG : nil
+        let imagePNG = acceptsImages ? request.screenshot : nil
         let system = PromptComposer.systemPrompt(
             for: request.context,
-            image: imagePNG == nil ? .none : .attached
+            image: imagePNG == nil ? .none : .attached,
+            allowsActions: request.allowsActions
         )
         var messages: [[String: Any]] = [["role": "system", "content": system]]
-        let firstUserIndex = request.messages.firstIndex { $0.role == .user }
+        // A new Act screenshot belongs to the latest observation. Ask retains the original image.
+        let imageIndex = request.allowsActions
+            ? request.messages.lastIndex { $0.role == .user }
+            : request.messages.firstIndex { $0.role == .user }
         for (index, message) in request.messages.enumerated() {
-            if let imagePNG, index == firstUserIndex {
+            if let imagePNG, index == imageIndex {
                 let dataURL = "data:image/png;base64," + imagePNG.base64EncodedString()
                 messages.append([
                     "role": message.role.rawValue,
