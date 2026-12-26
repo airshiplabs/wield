@@ -389,6 +389,11 @@ def launch(run):
         "⌃⌥F18 and ⌃⌥F19, no error",
         "%s and %s, error: %s" % (state["pointShortcut"], state["askShortcut"], state.get("shortcutError")),
     )
+    expected_global = 0 if run.headless else 2
+    run.e.check(
+        "launch", "only desktop runs register the shortcuts with macOS",
+        state["globalShortcutCount"] == expected_global, expected_global, state["globalShortcutCount"],
+    )
     in_verify, in_app = (harness.keychain_has_stub_key(s) for s in (harness.KEYCHAIN_SERVICE, harness.APP_KEYCHAIN_SERVICE))
     run.e.check(
         "launch", "the stub API key is in the verify Keychain service and not in the app's",

@@ -340,6 +340,7 @@ extension AppDelegate {
             "pointMode": pointMode.probe,
             "panel": chatPanel.probe,
             "connections": appState.settings.connections.map(\.name),
+            "globalShortcutCount": HotKeyCenter.shared.globalShortcutCount,
             "pointShortcut": appState.hotKey.display,
             "askShortcut": appState.askHotKey.display,
         ]

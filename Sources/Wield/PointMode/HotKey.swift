@@ -72,17 +72,16 @@ final class HotKeyCenter {
     private var handlerInstalled = false
 
     func register(_ combo: KeyCombo, action: @escaping () -> Void) throws -> Token {
-        installHandlerIfNeeded()
         let id = nextID
         nextID += 1
         #if WIELD_TEST_HOOKS
-        combos[id] = combo
-        // Registering Esc would take it from the person at the Mac.
-        if Headless.isOn, combo == .escape {
+        if Headless.isOn {
+            combos[id] = combo
             actions[id] = action
             return Token(id: id)
         }
         #endif
+        installHandlerIfNeeded()
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(
             combo.keyCode,
@@ -149,6 +148,8 @@ final class HotKeyCenter {
 
 #if WIELD_TEST_HOOKS
 extension HotKeyCenter {
+    var globalShortcutCount: Int { references.count }
+
     /// Runs the shortcut that `event` presses, if one is registered.
     func press(_ event: NSEvent) -> Bool {
         let modifiers: [(NSEvent.ModifierFlags, Int)] = [
