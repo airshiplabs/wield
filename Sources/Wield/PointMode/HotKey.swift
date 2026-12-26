@@ -66,12 +66,22 @@ final class HotKeyCenter {
     private var actions: [UInt32: () -> Void] = [:]
     private var references: [UInt32: EventHotKeyRef] = [:]
     private var nextID: UInt32 = 1
+    #if WIELD_TEST_HOOKS
+    private var combos: [UInt32: KeyCombo] = [:]
+    #endif
     private var handlerInstalled = false
 
     func register(_ combo: KeyCombo, action: @escaping () -> Void) throws -> Token {
-        installHandlerIfNeeded()
         let id = nextID
         nextID += 1
+        #if WIELD_TEST_HOOKS
+        if Headless.isOn {
+            combos[id] = combo
+            actions[id] = action
+            return Token(id: id)
+        }
+        #endif
+        installHandlerIfNeeded()
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(
             combo.keyCode,
@@ -94,6 +104,9 @@ final class HotKeyCenter {
             UnregisterEventHotKey(reference)
         }
         actions[token.id] = nil
+        #if WIELD_TEST_HOOKS
+        combos[token.id] = nil
+        #endif
     }
 
     fileprivate func fire(_ id: UInt32) {
@@ -132,3 +145,23 @@ final class HotKeyCenter {
         )
     }
 }
+
+#if WIELD_TEST_HOOKS
+extension HotKeyCenter {
+    var globalShortcutCount: Int { references.count }
+
+    /// Runs the shortcut that `event` presses, if one is registered.
+    func press(_ event: NSEvent) -> Bool {
+        let modifiers: [(NSEvent.ModifierFlags, Int)] = [
+            (.control, controlKey), (.option, optionKey), (.shift, shiftKey), (.command, cmdKey),
+        ]
+        let pressed = modifiers.filter { event.modifierFlags.contains($0.0) }.reduce(0) { $0 | $1.1 }
+        let match = combos.first {
+            $0.value.keyCode == UInt32(event.keyCode) && $0.value.carbonModifiers == UInt32(pressed)
+        }
+        guard let match else { return false }
+        if event.type == .keyDown { fire(match.key) }
+        return true
+    }
+}
+#endif
