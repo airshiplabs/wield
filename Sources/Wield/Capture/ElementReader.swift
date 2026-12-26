@@ -634,7 +634,7 @@ extension ElementReader {
         } else {
             labels = []
         }
-        let editable = kind?.takesText == true && isEditable(node)
+        let editable = (kind?.takesText ?? true) && isEditable(node)
         guard canReadText(node) else { return protectedTarget(node, kind: kind, app: app) }
         let target = StepTarget(
             appPID: app.processIdentifier, appName: app.localizedName ?? "", bundleIdentifier: app.bundleIdentifier,
@@ -866,6 +866,7 @@ extension ElementReader {
                 preconditionFailure("Missing ordinary field snapshot")
             }
             precondition(snapshot.isHeld(by: value))
+            precondition(describeAction(node, kind: nil, app: app).description.takesText)
             precondition(unchanged(describeAction(node, kind: .textField, app: app), step: .replace(text: ""), in: captured))
         }
         Log.app.notice("act-field checked secure=\(secure, privacy: .public)")
@@ -948,6 +949,28 @@ extension ElementReader {
         guard let fresh = stepTarget(step, in: capture), !fresh.description.isSecure,
               fresh.description == judged.description else { return false }
         return CFEqual(fresh.element.element, judged.element.element)
+    }
+
+    private func matchesAfterMove(_ judged: ActTarget, step: ActionStep, in capture: ActCapture) async -> Bool {
+        await onQueue {
+            guard let fresh = self.stepTarget(step, in: capture), !fresh.description.isSecure else { return false }
+            let same = CFEqual(judged.element.element, fresh.element.element)
+            return same && judged.description.matchesAfterPointerArrived(fresh.description, sameElement: same)
+        }
+    }
+
+    /// An approved click can open a field. Bind the first such field for
+    /// the rest of the text, even if another field appears at the same point.
+    private func typingTarget(_ expected: ActTarget, at point: CGPoint, in capture: ActCapture) async -> ActTarget? {
+        await onQueue {
+            guard let fresh = self.stepTarget(.type(text: "", control: nil), in: capture),
+                  !fresh.description.isSecure else { return nil }
+            let same = CFEqual(expected.element.element, fresh.element.element)
+            guard (same || !expected.description.takesText),
+                  expected.description.typeAtMayType(into: fresh.description, sameElement: same, at: point)
+            else { return nil }
+            return fresh
+        }
     }
 
     /// A queued closure is no longer in the Swift task. Forward cancellation
@@ -1047,11 +1070,10 @@ extension ElementReader {
                 guard try await InputPoster.press(key, modifiers: modifiers, into: capture.pid) == nil else { return stopped }
                 return .done(via: .keyboard)
             case let .click(point), let .scroll(point, _), let .typeAt(_, point):
-                if case .typeAt = step, !judged.description.takesText { return stopped }
                 guard try await InputPoster.move(to: point) == nil else { return stopped }
                 let reread = await Reread.untilMatch(
                     attempts: 3,
-                    read: { await self.matches(judged, step: step, in: capture) },
+                    read: { await self.matchesAfterMove(judged, step: step, in: capture) },
                     matches: { $0 }, stops: { _ in false }, isCancelled: { Task.isCancelled },
                     pause: { try? await Task.sleep(for: .milliseconds(100)) }
                 )
@@ -1062,12 +1084,16 @@ extension ElementReader {
                 }
                 guard try await InputPoster.click(at: point) == nil else { return stopped }
                 guard case let .typeAt(text, _) = step else { return .done(via: .pointer) }
-                let focusedStep = ActionStep.type(text: text, control: nil)
+                var expected = judged
                 let result = try await InputPoster.type(text, into: capture.pid) {
-                    await self.matches(judged, step: focusedStep, in: capture)
+                    guard let field = await self.typingTarget(expected, at: point, in: capture) else { return false }
+                    expected = field
+                    return true
                 }
-                if result.stop != nil { return .interrupted(typed: result.typed, of: text.count) }
-                return .done(via: .keyboard)
+                switch result.stop {
+                case .cancelled, .wieldHasKeys: return .interrupted(typed: result.typed, of: text.count)
+                case nil: return .done(via: .keyboard)
+                }
             }
         } catch {
             return .failed(reason: error.reason)

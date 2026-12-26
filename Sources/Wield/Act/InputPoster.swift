@@ -79,18 +79,27 @@ enum InputPoster {
     static func type(_ text: String, into app: pid_t, stillFocused: () async -> Bool) async throws(Failure) -> (typed: Int, stop: Stop?) {
         guard Desktop.allowsLiveInput else { return (0, .cancelled) }
         var typed = 0
-        for character in text {
-            guard !Task.isCancelled, await stillFocused(), !IsSecureEventInputEnabled() else {
-                return (typed, .cancelled)
-            }
+        // Focus can change while the AX queue answers. Check the recipient
+        // on both sides of that wait, with user cancellation taking priority.
+        func interruption() throws(Failure) -> Stop? {
+            if Task.isCancelled { return .cancelled }
             switch keyRecipient(app) {
-            case .wield: return (typed, .wieldHasKeys)
-            // The user's click on another app both cancels the run and brings that app to the
-            // front, so a cancel comes first: it pauses the task, and a failure would end it.
-            case .other where Task.isCancelled: return (typed, .cancelled)
+            case .wield: return .wieldHasKeys
             case .other where typed == 0: throw keyAppChanged("Wield typed nothing")
             case .other: throw keyAppChanged("Wield did not type the rest after \(typed) of \(text.count) characters")
             case .app: break
+            }
+            if IsSecureEventInputEnabled() {
+                throw Failure(reason: "Secure keyboard entry is on, so Wield stopped typing.", check: "secure-input")
+            }
+            return nil
+        }
+        for character in text {
+            if let stop = try interruption() { return (typed, stop) }
+            let focused = await stillFocused()
+            if let stop = try interruption() { return (typed, stop) }
+            guard focused else {
+                throw Failure(reason: "Wield could not confirm the focused field, so it stopped typing.", check: "focus-changed")
             }
             let units = Array(String(character).utf16)
             let down = try keyEvent(0, down: true, flags: [])

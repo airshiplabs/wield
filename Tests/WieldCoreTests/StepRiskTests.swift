@@ -825,6 +825,18 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         #expect(!judged.typeAtMayType(into: nil, sameElement: false, at: Self.point))
     }
 
+    @Test func typingAllowsFrameGrowthOnlyForTheSameField() {
+        func grown(secure: Bool = false, label: String = "Message") -> StepTarget {
+            StepTarget(appPID: Self.editorPID, appName: "Editor", kind: .textArea, label: label,
+                       isSecure: secure, takesText: true, frame: Self.spot.insetBy(dx: -1, dy: -1), place: .native)
+        }
+        let judged = Self.textArea
+        #expect(judged.typeAtMayType(into: grown(), sameElement: true, at: Self.point))
+        #expect(!judged.typeAtMayType(into: grown(), sameElement: false, at: Self.point))
+        #expect(!judged.typeAtMayType(into: grown(secure: true), sameElement: true, at: Self.point))
+        #expect(!judged.typeAtMayType(into: grown(label: "Subject"), sameElement: true, at: Self.point))
+    }
+
     /// The user approved the ask that Wield cannot tell the point is a text field, such as a label
     /// that turns into a field on a click. After the click, the field that got the keyboard takes
     /// the text when it holds the point, in the same app and place, takes text, and is no
