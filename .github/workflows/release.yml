@@ -83,9 +83,12 @@ jobs:
           xcrun stapler staple build/Wield.app
           spctl --assess --type execute -vv build/Wield.app
           ditto -c -k --keepParent build/Wield.app "build/Wield-${VERSION}.zip"
+      - name: Checksum the stapled ZIP
+        working-directory: build
+        run: shasum -a 256 "Wield-${VERSION}.zip" > "Wield-${VERSION}.zip.sha256"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" "build/Wield-${VERSION}.zip" --verify-tag \
+          gh release create "$TAG" "build/Wield-${VERSION}.zip" "build/Wield-${VERSION}.zip.sha256" --verify-tag \
             --notes-file "${RUNNER_TEMP}/notes.md" --title "Wield ${VERSION}"

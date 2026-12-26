@@ -52,6 +52,14 @@ func poll<T>(timeout: TimeInterval, _ probe: () -> T?) -> T? {
     return probe()
 }
 
+/// The prompt the command saved, once it is whole. The shell makes the file before `cat` fills it.
+func savedPrompt() -> String {
+    poll(timeout: 10) { () -> String? in
+        let saved = try? String(contentsOf: promptURL, encoding: .utf8)
+        return saved?.contains("</conversation>") == true ? saved : nil
+    } ?? "none"
+}
+
 // MARK: Accessibility reads
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -68,7 +76,15 @@ func role(_ element: AXUIElement) -> String {
 }
 
 func ownText(_ element: AXUIElement) -> String? {
-    [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
+    var value: CFTypeRef?
+    let status = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &value)
+    let subrole: SecureFieldGate.Subrole = switch status {
+    case .success: .reported(value as? String)
+    case .noValue, .attributeUnsupported: .absent
+    default: .failed
+    }
+    guard SecureFieldGate.allowsText(subrole: subrole, role: role(element)) else { return nil }
+    return [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
         .compactMap { attribute(element, $0) as? String }
         .first { !$0.allSatisfy(\.isWhitespace) }
 }
@@ -455,7 +471,7 @@ func main() throws {
     type(question, into: wieldPID)
     wait(0.2)
     pressKey(returnKey, pid: wieldPID)
-    let prompt = poll(timeout: 10) { try? String(contentsOf: promptURL, encoding: .utf8) } ?? "none"
+    let prompt = savedPrompt()
     let pointed = prompt.components(separatedBy: "<pointed_content>\n").last?
         .components(separatedBy: "\n</pointed_content>").first ?? "none"
     check("send: the prompt on the command's stdin holds the whole item",
@@ -563,6 +579,29 @@ func main() throws {
     else { throw Failure(description: "the fixture did not open in Safari within 20 s") }
     safari.activate()
     wait(1)
+    // Verify the browser's actual subrole before checking Wield's capture.
+    guard let password = descendants(axApp(safari.processIdentifier)).first(where: {
+        attribute($0, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole
+    }), let passwordFrame = frame(password) else {
+        throw Failure(description: "Safari did not expose the fixture password as AXSecureTextField")
+    }
+    let passwordPoint = CGPoint(x: passwordFrame.midX, y: passwordFrame.midY)
+    pressKey(spaceKey, flags: [.maskControl, .maskAlternate])
+    wait(0.5)
+    let passwordHover = hover(passwordPoint) { near(traceFrame($0), passwordFrame) }
+    check("Safari password: outline the field without a snippet",
+          expected: "field outline and empty snippet", actual: describe(traceFrame(passwordHover)),
+          near(traceFrame(passwordHover), passwordFrame) && passwordHover["snippet"] as? String == "")
+    let beforePassword = traceEvents().count
+    click(at: passwordPoint)
+    let passwordContext = poll(timeout: 5) {
+        traceEvents().dropFirst(beforePassword).last { $0["event"] as? String == "context" }
+    }
+    check("Safari password: capture no text", expected: "empty text", actual: "checked context",
+          passwordContext?["text"] as? String == "")
+    pressKey(escapeKey, pid: wieldPID)
+    wait(0.5)
+
     let safariShot = safariFrame.insetBy(dx: -200, dy: -150)
     let safariEnd = CGPoint(x: safariFrame.maxX - 1, y: safariFrame.midY)
     drag(from: CGPoint(x: safariFrame.minX + 1, y: safariFrame.midY), to: safariEnd)

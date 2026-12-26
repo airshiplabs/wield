@@ -90,7 +90,7 @@ final class ElementReader: @unchecked Sendable {
                 windowTitle: window.flatMap { self.string($0, kAXTitleAttribute) },
                 documentURL: window.flatMap { self.string($0, kAXDocumentAttribute) },
                 role: self.string(element, kAXRoleDescriptionAttribute) ?? target.role,
-                text: target.paragraph ?? self.readableText(of: element)
+                text: self.readableText(of: element, paragraph: target.paragraph)
             )
         }
     }
@@ -129,9 +129,10 @@ final class ElementReader: @unchecked Sendable {
 
     // Safari's web area has no AXSelectedText; its selection is only a text-marker range.
     private func selectedText(of element: AXUIElement) -> String? {
-        string(element, kAXSelectedTextAttribute)
-            ?? copy(element, "AXSelectedTextMarkerRange")
-                .flatMap { parameterized(element, "AXStringForTextMarkerRange", $0) as? String }
+        guard canReadText(element) else { return nil }
+        if let text = string(element, kAXSelectedTextAttribute) { return text }
+        guard let range = copy(element, "AXSelectedTextMarkerRange"), canReadText(element) else { return nil }
+        return parameterized(element, "AXStringForTextMarkerRange", range) as? String
     }
 
     // Chrome answers AXBoundsForRange on a web area with an empty rect, so
@@ -216,6 +217,7 @@ final class ElementReader: @unchecked Sendable {
         var search = CFRange(location: searchStart, length: searchEnd - searchStart)
         guard
             let searchValue = AXValueCreate(.cfRange, &search),
+            canReadText(element),
             let nearby = parameterized(element, kAXStringForRangeParameterizedAttribute, searchValue) as? NSString,
             nearby.length > 0
         else { return nil }
@@ -297,10 +299,7 @@ final class ElementReader: @unchecked Sendable {
     }
 
     private func describe(_ element: AXUIElement, pid: pid_t) -> HoverTarget? {
-        let names = [
-            kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute,
-            kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
-        ]
+        let names = [kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute]
         var raw: CFArray?
         let error = AXUIElementCopyMultipleAttributeValues(
             element,
@@ -318,16 +317,9 @@ final class ElementReader: @unchecked Sendable {
             let extent = axValue(values[2]), AXValueGetValue(extent, .cgSize, &size),
             size.width > 0, size.height > 0
         else { return nil }
-        let ownTexts = [values[3], values[4], values[5]]
-            .compactMap { $0 as? String }
-            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        var fragments = Array(ownTexts.prefix(1))
-        if !fragments.contains(where: TextFlattening.hasWords) {
-            var visited = 0
-            for child in children(of: element) {
-                collectSnippetFragments(from: child, depth: 1, visited: &visited, into: &fragments)
-            }
-        }
+        var fragments: [String] = []
+        var visited = 0
+        collectSnippetFragments(from: element, depth: 0, visited: &visited, into: &fragments)
         return HoverTarget(
             element: AXElementBox(element: element),
             pid: pid,
@@ -335,13 +327,6 @@ final class ElementReader: @unchecked Sendable {
             role: values[0] as? String,
             snippet: TextFlattening.snippet(joining: fragments, limit: Self.snippetLimit)
         )
-    }
-
-    private func ownText(of element: AXUIElement) -> String? {
-        [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
-            .lazy
-            .compactMap { self.string(element, $0) }
-            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     private func children(of element: AXUIElement) -> [AXUIElement] {
@@ -359,17 +344,22 @@ final class ElementReader: @unchecked Sendable {
             visited < Self.snippetNodeLimit,
             fragments.reduce(0, { $0 + $1.count }) < Self.snippetLimit * 2
         else { return }
-        visited += 1
-        if let text = ownText(of: element) {
+        if depth > 0 { visited += 1 }
+        guard canReadText(element) else { return }
+        for attribute in [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
+            guard let text = string(element, attribute), !text.allSatisfy(\.isWhitespace) else { continue }
             fragments.append(text)
-            return
+            if depth > 0 || TextFlattening.hasWords(text) { return }
+            break
         }
         for child in children(of: element) {
             collectSnippetFragments(from: child, depth: depth + 1, visited: &visited, into: &fragments)
         }
     }
 
-    private func readableText(of element: AXUIElement) -> String? {
+    private func readableText(of element: AXUIElement, paragraph: String?) -> String? {
+        guard canReadText(element) else { return nil }
+        if let paragraph { return paragraph }
         if let selected = string(element, kAXSelectedTextAttribute), !selected.isEmpty {
             return TextFlattening.flatten([selected], limit: Self.textLimit)
         }
@@ -377,7 +367,8 @@ final class ElementReader: @unchecked Sendable {
         for _ in 0...Self.emptyLeafParentLimit {
             var fragments: [String] = []
             var visited = 0
-            collectText(from: current, depth: 0, visited: &visited, into: &fragments)
+            // Never substitute a parent's text for a field we couldn't read.
+            guard collectText(from: current, depth: 0, visited: &visited, into: &fragments) else { return nil }
             if let text = TextFlattening.flatten(fragments, limit: Self.textLimit) { return text }
             guard
                 let parent = self.element(current, kAXParentAttribute),
@@ -394,16 +385,31 @@ final class ElementReader: @unchecked Sendable {
         depth: Int,
         visited: inout Int,
         into fragments: inout [String]
-    ) {
-        guard depth <= Self.depthLimit, visited < Self.nodeLimit else { return }
+    ) -> Bool {
+        guard depth <= Self.depthLimit, visited < Self.nodeLimit else { return false }
         visited += 1
-        for attribute in [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute] {
-            if let text = string(element, attribute) { fragments.append(text) }
+        guard canReadText(element) else { return false }
+        let value = string(element, kAXValueAttribute)
+        if let title = string(element, kAXTitleAttribute) { fragments.append(title) }
+        if let value { fragments.append(value) }
+        if let description = string(element, kAXDescriptionAttribute) { fragments.append(description) }
+        for child in children(of: element) {
+            _ = collectText(from: child, depth: depth + 1, visited: &visited, into: &fragments)
         }
-        guard let children = copy(element, kAXChildrenAttribute) as? [AXUIElement] else { return }
-        for child in children {
-            collectText(from: child, depth: depth + 1, visited: &visited, into: &fragments)
+        return true
+    }
+
+    // Recheck each time. A field can become secure between hover and capture.
+    private func canReadText(_ element: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        let subrole: SecureFieldGate.Subrole = switch AXUIElementCopyAttributeValue(
+            element, kAXSubroleAttribute as CFString, &value
+        ) {
+        case .success: .reported(value as? String)
+        case .noValue, .attributeUnsupported: .absent
+        default: .failed
         }
+        return SecureFieldGate.allowsText(subrole: subrole, role: string(element, kAXRoleAttribute))
     }
 
     private func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {

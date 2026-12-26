@@ -4,6 +4,38 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
+final class PasswordField: NSSecureTextField {
+    var onSecureRead: (() -> Void)?
+
+    override func accessibilityValue() -> String? {
+        onSecureRead?()
+        return super.accessibilityValue()
+    }
+
+    override func accessibilitySelectedText() -> String? {
+        onSecureRead?()
+        return super.accessibilitySelectedText()
+    }
+}
+
+// Provide a readable AX value even in secure mode so a read would reach the verifier.
+final class ChangingField: NSTextField {
+    static let probe = "Wield fixture sample"
+    var onSecureRead: (() -> Void)?
+
+    override func accessibilityValue() -> String? {
+        guard accessibilitySubrole() == .secureTextField else { return super.accessibilityValue() }
+        onSecureRead?()
+        return Self.probe
+    }
+
+    override func accessibilitySelectedText() -> String? {
+        guard accessibilitySubrole() == .secureTextField else { return super.accessibilitySelectedText() }
+        onSecureRead?()
+        return Self.probe
+    }
+}
+
 final class Canvas: NSView {
     static let colour = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
 
@@ -49,6 +81,10 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let button = NSButton(title: Fixture.buttonTitle, target: nil, action: nil)
     private let scroll = NSTextView.scrollableTextView()
     private let canvas = Canvas()
+    private let plain = NSTextField(string: "Ordinary field")
+    private let password = PasswordField()
+    private let changing = ChangingField(string: "Visible before switching")
+    private let secureSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
     private var timesResignedActive = 0
 
     init(framesURL: URL, headless: Bool) {
@@ -69,7 +105,28 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         textView.font = .systemFont(ofSize: 14)
         textView.string = Self.paragraphs.joined(separator: "\n")
         canvas.frame = CGRect(x: 64, y: 308, width: 512, height: 148)
-        [label, button, scroll, canvas].forEach(content.addSubview)
+        plain.frame = CGRect(x: 64, y: 472, width: 240, height: 26)
+        password.frame = CGRect(x: 336, y: 472, width: 240, height: 26)
+        password.stringValue = ChangingField.probe
+        changing.frame = CGRect(x: 64, y: 514, width: 240, height: 26)
+        changing.setAccessibilitySubrole(.searchField)
+        [label, button, scroll, canvas, plain, password, changing].forEach(content.addSubview)
+
+        changing.onSecureRead = { [framesURL] in
+            do {
+                try Data().write(to: framesURL.appendingPathExtension("secure-read"))
+            } catch {
+                fatalError("could not record a secure read: \(error)")
+            }
+        }
+        password.onSecureRead = changing.onSecureRead
+        signal(SIGUSR1, SIG_IGN)
+        secureSignal.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.changing.setAccessibilitySubrole(.secureTextField)
+            self.writeFrames()
+        }
+        secureSignal.resume()
 
         window.title = "Wield Fixture"
         window.appearance = NSAppearance(named: .aqua)
@@ -113,6 +170,10 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "textView": element(screenFrame(of: scroll), text: Self.paragraphs.joined(separator: "\n")),
             "paragraph1": paragraph(0),
             "paragraph2": paragraph(1),
+            "plain": element(screenFrame(of: plain), text: plain.stringValue),
+            "password": element(screenFrame(of: password), text: ""),
+            "changing": element(screenFrame(of: changing), text: changing.stringValue),
+            "secure": changing.accessibilitySubrole() == .secureTextField,
             "canvas": element(screenFrame(of: canvas), text: ""),
         ]
         do {

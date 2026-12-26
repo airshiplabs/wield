@@ -17,8 +17,10 @@ but some could not run."""
 import base64
 import datetime
 import json
+import os
 import re
 import shutil
+import signal
 import statistics
 import sys
 import threading
@@ -533,6 +535,61 @@ def point_and_ask(run):
     )
 
 
+def secure_fields(run):
+    name = "secure_fields"
+    probe = "Wield fixture sample"
+    for field in ("plain", "password", "changing"):
+        run.point_at(name, field)
+        hovered = run.expect(
+            name, "point mode outlines the %s field" % field,
+            lambda s: close(s["pointMode"]["outline"], run.frame(field))
+            and s["pointMode"]["role"] == "AXTextField",
+            show(run.frame(field)), lambda s: show(s["pointMode"].get("outline")),
+        )
+        chip = hovered["pointMode"].get("chip")
+        if field == "plain":
+            run.e.check(name, "the ordinary field chip shows its text",
+                        run.text(field) in (chip or ""), run.text(field), chip)
+            run.shot("plain-hover")
+        elif field == "changing":
+            run.e.check(name, "the field is readable before it becomes secure",
+                        run.text(field) in (chip or ""), "visible fixture text", "checked the chip")
+            os.kill(run.session["pids"]["WieldFixture"], signal.SIGUSR1)
+            harness.wait_for("the new secure subrole", lambda: run.fixture_now()["secure"])
+        else:
+            run.e.check(name, "the %s chip shows only the app" % field, chip == FIXTURE, FIXTURE,
+                        "app only" if chip == FIXTURE else "unexpected chip")
+            run.shot(field + "-hover")
+        picked = run.pick(name, field)
+        request, state, _ = run.ask(name, "What kind of field is this?")
+        if not run.e.check(name, "the stub received the %s request" % field, request is not None,
+                           "one new request", "none"):
+            return
+        system = request["body"]["messages"][0]["content"]
+        identifies_field = "App: " + FIXTURE in system and "Element: " in system
+        if field == "plain":
+            run.e.check(name, "the request captures the ordinary field value",
+                        identifies_field and pointed_block(run.text(field)) in system,
+                        "ordinary field value only", "checked the system message")
+        else:
+            run.e.check(
+                name, "the %s request identifies the app without sending field text" % field,
+                identifies_field and "\n<pointed_content>\n" not in system,
+                "app and element only", "checked the system message",
+            )
+        run.e.check(
+            name, "the %s probe is absent from the overlay, panel, prompt and chat history" % field,
+            probe not in json.dumps([hovered, picked, request, state]), "no probe", "checked all four records",
+        )
+        run.shot(field + "-reply")
+        run.settle()
+    attempted = (run.directory / "fixture.json.secure-read").exists()
+    run.e.check(name, "no value or selection was requested from either secure field",
+                not attempted, "no secure read", "read" if attempted else "no secure read")
+    log = run.collect()
+    run.e.check(name, "the probe is absent from the app log", probe not in log, "no probe", "checked app log")
+
+
 def paragraph_and_widen(run):
     name = "paragraph_and_widen"
     first, second = run.point("paragraph1"), run.point("paragraph2")
@@ -798,6 +855,7 @@ def shipped_build(evidence):
 SCENARIOS = [
     ("launch", "stub", launch),
     ("point_and_ask", "stub", point_and_ask),
+    ("secure_fields", "stub", secure_fields),
     ("paragraph_and_widen", "stub", paragraph_and_widen),
     ("drag_region", "stub", drag_region),
     ("command_connection", "stub", command_connection),
