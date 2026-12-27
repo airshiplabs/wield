@@ -16,6 +16,7 @@ final class VoiceFixture: SpeechTranscribing {
     var current = true
     var reply = ""
     var spoken = 0
+    var speechFinished: (@MainActor () -> Void)?
     var voiceOver = false
     var effects: [ActionStep] = []
 
@@ -144,13 +145,23 @@ enum VoiceIntegrationProbe {
         results["voice_guiding"] = input.effects.isEmpty && bar.marks.windows.first?.ignoresMouseEvents == true
             && bar.marks.windows.first?.contentView?.hitTest(.zero) == nil && !NSApp.isActive
         let spoke = input.spoken == 1 && bar.session.phase == .speaking
+        let oldCompletion = input.speechFinished
         owner.receive("Stop…")
         let cleared = bar.marks.windows.isEmpty && bar.panel == nil
+        try await say("Show Export")
+        oldCompletion?()
+        let stillSpeaking = bar.session.phase == .speaking && bar.canPause
+        input.speechFinished?()
+        results["naturalFinish"] = oldCompletion != nil && stillSpeaking && !bar.canPause
+            && bar.session.phase == .idle && !bar.marks.windows.isEmpty
+            && menu.item(withTitle: "Pause")?.isHidden == true
+        let beforeVoiceOver = input.spoken
         input.voiceOver = true
         try await say("Show Export")
         results["reviewTravel"] = owner.ignoresInput(move)
         results["guideInput"] = passive() && bar.session.phase == .guiding
-        results["voice_speaking"] = spoke && cleared && input.spoken == 1 && bar.session.phase == .guiding
+        results["voice_speaking"] = spoke && cleared && beforeVoiceOver == 2 && input.spoken == beforeVoiceOver
+            && bar.session.phase == .guiding
         voice.mode = .act
         voice.spoken = false
         input.reply = #"<wield_actions>[{"action":"menu","appBundleID":"com.example.Editor","path":["File","Quit"]}]</wield_actions>"#

@@ -371,15 +371,25 @@ final class VoiceControlCoordinator: NSObject {
 
     private func speak(_ text: String) {
         guard state.voice.spoken, !text.isEmpty else { return }
+        // Each session creates a new panel. An old callback must not finish its replacement.
+        let finished: @MainActor @Sendable () -> Void = { [weak self, weak panel = bar.panel] in
+            guard let self, let panel, bar.panel === panel, bar.session.phase == .speaking else { return }
+            complete()
+        }
         #if WIELD_TEST_HOOKS
         if let fixture {
-            if !fixture.voiceOver { bar.speaking(); fixture.spoken += 1 }
+            if !fixture.voiceOver {
+                fixture.speechFinished = finished
+                fixture.spoken += 1
+                bar.speaking()
+            }
             return
         }
         #endif
-        guard !NSWorkspace.shared.isVoiceOverEnabled else { return }
-        bar.speaking()
-        VoiceSpeaker.shared.speak(text, voiceID: state.voice.voiceID.isEmpty ? nil : state.voice.voiceID)
+        let voiceID = state.voice.voiceID
+        if VoiceSpeaker.shared.speak(text, voiceID: voiceID.isEmpty ? nil : voiceID, finished: finished) {
+            bar.speaking()
+        }
     }
 
     private func preview(_ step: ActionStep, scene: VoiceScene, finishes: Bool, marks: AnnotationPlan? = nil) async {

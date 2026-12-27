@@ -974,6 +974,7 @@ def voice_integration(evidence):
         "voice_planning": "an empty plan dispatches nothing",
         "voice_awaitingHardwareApproval": "speech, keys, AXPress, early and synthetic events grant nothing",
         "voice_acting": "only one approved menu effect runs even on replay",
+        "naturalFinish": "only the current reply finishing hides Pause and retains Guide marks",
         "voice_speaking": "spoken replies stop on interruption and yield to VoiceOver",
         "voice_paused": "pause drops consent and requires a new preview",
         "voice_barge_in": "stop, cancel, input, lock, sleep and Esc halt and reject late results",
