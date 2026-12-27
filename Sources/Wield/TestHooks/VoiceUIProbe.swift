@@ -15,11 +15,14 @@ enum VoiceUIProbe {
         return data
     }
 
-    private static func meterContrast(_ data: Data) throws -> CGFloat {
+    private static func meterHasContrast(_ data: Data, frame: CGRect, bounds: CGRect) throws -> Bool {
         guard let bitmap = NSBitmapImageRep(data: data) else { throw ControlError("Missing meter") }
-        // Read the 25% fill and the track in the 400 pt passive bar, at any backing scale.
-        func luminance(at x: Int) throws -> CGFloat {
-            guard let color = bitmap.colorAt(x: x * bitmap.pixelsWide / 400, y: 28 * bitmap.pixelsWide / 400)?
+        guard frame.size == CGSize(width: 40, height: 6), bounds.contains(frame) else { return false }
+        // SwiftUI layout and PNG pixels both start at the upper left of the hosting view.
+        func luminance(at fraction: CGFloat) throws -> CGFloat {
+            let x = (frame.minX + fraction * frame.width) / bounds.width
+            let y = frame.midY / bounds.height
+            guard let color = bitmap.colorAt(x: Int(x * CGFloat(bitmap.pixelsWide)), y: Int(y * CGFloat(bitmap.pixelsHigh)))?
                 .usingColorSpace(.sRGB) else { throw ControlError("Missing meter pixel") }
             func linear(_ c: CGFloat) -> CGFloat {
                 c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
@@ -27,9 +30,10 @@ enum VoiceUIProbe {
             return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent) +
                 0.0722 * linear(color.blueComponent)
         }
-        let fill = try luminance(at: 105)
-        let track = try luminance(at: 125)
-        return (max(fill, track) + 0.05) / (min(fill, track) + 0.05)
+        // Sample the centers of the 25% fill and the remaining track.
+        let fill = try luminance(at: 0.125)
+        let track = try luminance(at: 0.625)
+        return (max(fill, track) + 0.05) / (min(fill, track) + 0.05) >= 3
     }
 
     static func run(settings: Bool) async throws -> [String: Bool] {
@@ -48,8 +52,13 @@ enum VoiceUIProbe {
         let menu = NSMenu()
         bar.install(in: menu, button: nil)
         results["idle"] = bar.panel == nil && !SpeechListener.busy && menu.items.allSatisfy(\.isHidden)
-        guard bar.start(), let panel = bar.panel, let content = panel.contentView else { return results }
+        guard bar.start(), let panel = bar.panel else { return results }
         defer { bar.stop() }
+        // Exercise both motion settings regardless of the runner’s accessibility preferences.
+        var meter = CGRect.zero
+        let content = NSHostingView(rootView: VoiceBarView(bar: bar, simulateReducedMotion: false,
+                                                            reportMeterFrame: { meter = $0 }))
+        panel.contentView = content
         results["passive"] = !panel.canBecomeMain && !panel.canBecomeKey && !panel.isKeyWindow
             && panel.styleMask.contains(.nonactivatingPanel) && panel.frame.width == 400
             && panel.frame.minY == screen.visibleFrame.minY + 16
@@ -61,11 +70,13 @@ enum VoiceUIProbe {
         results["menu"] = menu.items.first?.title == "Guide · Listening"
         results["announce"] = announcements == ["Listening"]
         try await Task.sleep(for: .milliseconds(120))
+        var activeMeter = Data()
         for (style, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             panel.appearance = NSAppearance(named: style)
             try await Task.sleep(for: .milliseconds(100))
             let png = try picture(content, "listening-" + name)
-            results["meter-" + name] = try meterContrast(png) >= 3
+            activeMeter = png
+            results["meter-" + name] = try meterHasContrast(png, frame: meter, bounds: content.bounds)
         }
         let reduced = NSHostingView(rootView: VoiceBarView(bar: bar, simulateReducedMotion: true))
         panel.contentView = reduced
@@ -74,7 +85,7 @@ enum VoiceUIProbe {
         bar.partial("How do I export this document?", rms: 1, now: start + .milliseconds(120))
         try await Task.sleep(for: .milliseconds(60))
         let after = try picture(reduced, "static-high")
-        results["motion"] = bar.level == 1 && before == after
+        results["motion"] = bar.level == 1 && before != activeMeter && before == after
         let long = """
             I want to keep the original document and save a separate copy of this report. \
             Keep the chart and the footnotes together on one page, include the summary and \

@@ -6,8 +6,9 @@ struct VoiceBarView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if WIELD_TEST_HOOKS
-    var simulateReducedMotion = false
-    private var staticMeter: Bool { simulateReducedMotion || reduceMotion }
+    var simulateReducedMotion: Bool?
+    var reportMeterFrame: ((CGRect) -> Void)?
+    private var staticMeter: Bool { simulateReducedMotion ?? reduceMotion }
     #else
     private var staticMeter: Bool { reduceMotion }
     #endif
@@ -28,6 +29,9 @@ struct VoiceBarView: View {
                                 .frame(width: 40 * CGFloat(bar.level))
                         }
                         .accessibilityHidden(true)
+                        #if WIELD_TEST_HOOKS
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportMeterFrame?($0) }
+                        #endif
                 }
                 Spacer()
                 Picker("Mode", selection: Binding(get: { bar.session.mode }, set: { bar.switchMode($0) })) {
