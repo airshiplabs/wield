@@ -57,6 +57,8 @@ final class VoiceControlCoordinator: NSObject {
 
     #if WIELD_TEST_HOOKS
     var fixture: VoiceFixture?
+
+    func ignoresInput(_ event: NSEvent) -> Bool { watcher.ignores?(event) == true }
     #endif
 
     init(bar: VoiceBar, state: AppState, reader: ElementReader, listener: SpeechListener = SpeechListener()) {
@@ -67,9 +69,16 @@ final class VoiceControlCoordinator: NSObject {
         super.init()
         watcher.ignores = { [weak self] event in
             guard let self else { return false }
+            // Pointer travel must reach Finish, Review, approval and Undo. Even a move
+            // over Wield interrupts an executing step.
+            if event.type == .mouseMoved {
+                switch bar.session.phase {
+                case .listening, .guiding, .awaitingHardwareApproval, .idle: return true
+                case .speaking: return bar.session.mode == .guide
+                default: return false
+                }
+            }
             if let window = event.window, window === bar.panel || window === statusItem?.button?.window { return true }
-            // The user must be able to aim at the consent button and release Talk modifiers.
-            if event.type == .mouseMoved && (pending != nil || bar.undoPreview != nil) { return true }
             return event.type == .flagsChanged && (bar.mic == .listening || bar.session.phase == .listening)
         }
         bar.onStop = { [weak self] in self?.interrupt() }

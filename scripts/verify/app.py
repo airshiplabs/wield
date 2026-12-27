@@ -980,6 +980,11 @@ def voice_integration(evidence):
         "voice_permission_missing": "denial, restriction and revocation close capture",
         "voice_complete": "tile and restore each need a fresh approval",
         "drift": "a changed target cancels dispatch and removes Undo",
+        "pauseDone": "Pause is unavailable after completion and preserves Undo",
+        "pauseError": "Pause is unavailable on error and preserves recovery instructions",
+        "finishTravel": "passive pointer travel can reach Finish Voice while listening",
+        "reviewTravel": "Guide stays open on pointer travel to Review",
+        "actingTravel": "pointer movement cancels execution before dispatch",
         "nextStep": "a new observation requires new consent and input cancels pending dispatch",
         "indicators": "loss of mic status stops listening",
     })

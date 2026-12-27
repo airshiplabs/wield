@@ -60,6 +60,8 @@ enum VoiceIntegrationProbe {
         defer { defaults.removePersistentDomain(forName: suite) }
         let voice = VoicePreferences(defaults: defaults)
         let bar = VoiceBar()
+        let menu = NSMenu()
+        bar.install(in: menu, button: nil)
         bar.announce = { _ in }
         let input = VoiceFixture()
         let listener = SpeechListener { input }
@@ -94,6 +96,15 @@ enum VoiceIntegrationProbe {
             return nil
         }
 
+        func outside(_ type: NSEvent.EventType) throws -> NSEvent {
+            guard let event = NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [],
+                timestamp: 1, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+            else { throw ControlError("No pointer event") }
+            return event
+        }
+        let move = try outside(.mouseMoved)
+        let drag = try outside(.leftMouseDragged)
+        let press = try outside(.leftMouseDown)
         results["voice_idle"] = voice.mode == .guide && bar.panel == nil && input.starts == 0 && !SpeechListener.busy
         let hold = try listener.register(.standard) { owner.start() }
         func talk(_ down: Bool) throws {
@@ -107,6 +118,7 @@ enum VoiceIntegrationProbe {
         try await until { input.isRunning }
         input.report?(.partial("audio-fixture"))
         input.report?(.partial("Show Export"))
+        results["finishTravel"] = owner.ignoresInput(move) && !owner.ignoresInput(drag) && !owner.ignoresInput(press)
         let open = bar.transcript == "Show Export" && bar.mic == .listening && input.isRunning
         try talk(false)
         HotKeyCenter.shared.unregister(hold)
@@ -122,6 +134,7 @@ enum VoiceIntegrationProbe {
         let cleared = bar.marks.windows.isEmpty && bar.panel == nil
         input.voiceOver = true
         try await say("Show Export")
+        results["reviewTravel"] = owner.ignoresInput(move) && !owner.ignoresInput(drag) && !owner.ignoresInput(press)
         results["voice_speaking"] = spoke && cleared && input.spoken == 1 && bar.session.phase == .guiding
         voice.mode = .act
         voice.spoken = false
@@ -164,6 +177,10 @@ enum VoiceIntegrationProbe {
         guard let tile = bar.session.pendingApproval else { return results }
         click(tile)
         try await until { bar.undoPreview != nil }
+        let done = bar.instruction
+        bar.pause()
+        results["pauseDone"] = bar.instruction == done && !bar.canPause && bar.undoPreview != nil
+            && menu.item(withTitle: "Pause")?.isHidden == true
         bar.reviewUndo()
         try await until { bar.session.pendingApproval != nil }
         guard let undo = bar.session.pendingApproval else { return results }
@@ -214,13 +231,19 @@ enum VoiceIntegrationProbe {
         click(fill)
         let separate = fill != center && bar.session.pendingApproval == center && input.effects.count == 5
         click(center)
-        owner.physicalInput()
+        let interrupts = !owner.ignoresInput(move)
+        if interrupts { owner.physicalInput() }
+        results["actingTravel"] = interrupts && bar.panel == nil
         await Task.yield()
         results["nextStep"] = separate && bar.panel == nil && input.effects.count == 5
         let starts = input.starts
         input.bundleID = "com.apple.mail"
         owner.start()
         results["voice_error"] = bar.session.phase == .error && input.starts == starts && !input.isRunning
+        let reason = bar.instruction
+        bar.pause()
+        results["pauseError"] = !reason.isEmpty && bar.instruction == reason && !bar.canPause
+            && menu.item(withTitle: "Pause")?.isHidden == true
         input.bundleID = "com.example.Editor"
         var denied = true
         for reason in ["Denied", "Restricted"] {

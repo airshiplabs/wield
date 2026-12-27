@@ -115,7 +115,7 @@ struct VoiceBarView: View {
     @ViewBuilder private var controls: some View {
         if bar.reviewing { Button("Return to app", action: { bar.returnToApp() }) }
         if bar.undoPreview != nil { Button("Undo", action: { bar.reviewUndo() }).help("Preview undo") }
-        Button("Pause", action: { bar.pause() }).disabled(bar.session.phase == .paused)
+        Button("Pause", action: { bar.pause() }).disabled(!bar.canPause)
         Button("Stop", action: { bar.stop() }).focused($focus, equals: .stop)
     }
 }

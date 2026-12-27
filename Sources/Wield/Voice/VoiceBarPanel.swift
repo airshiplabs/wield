@@ -85,11 +85,15 @@ final class VoiceBar {
         updateMenu()
     }
 
+    var canPause: Bool {
+        panel != nil && ![.idle, .error, .paused].contains(session.phase)
+    }
+
     private func updateMenu() {
         onChange?()
         status.title = "\(session.mode == .guide ? "Guide" : "Act") · \(mic.rawValue)"
         for item in [status, reviewItem, pauseItem, stopItem] { item.isHidden = panel == nil }
-        pauseItem.isHidden = panel == nil || session.phase == .paused || session.phase == .error
+        pauseItem.isHidden = !canPause
         let symbol = mic == .off ? "cursorarrow.rays" : "mic.fill"
         statusButton?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Wield · \(mic.rawValue)")
     }
@@ -189,7 +193,7 @@ final class VoiceBar {
         session.handle(.utterance(text))
         guard session.phase != previous else { return }
         if session.phase == .idle { stop(); return }
-        if session.phase == .paused { pause(); return }
+        if session.phase == .paused { showPause(); return }
         if previous == .paused && session.phase == .listening {
             transcript = ""
             step = ""
@@ -304,8 +308,12 @@ final class VoiceBar {
     }
 
     @objc func pause() {
-        guard panel != nil else { return }
+        guard canPause else { return }
         session.handle(.pause)
+        showPause()
+    }
+
+    private func showPause() {
         interrupt()
         instruction = "Paused"
         layout()
