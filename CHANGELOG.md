@@ -26,6 +26,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - About Wield now shows its full title and update button, including the
   available version.
 
+### Security
+
+- Sparkle 2.11.0 checks that you clicked a link in update notes before
+  opening it.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

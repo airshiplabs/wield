@@ -13,7 +13,7 @@ Press a shortcut, hover something in any app, and click. A small chat panel
 opens next to it. Your question goes to the model or command you chose, along
 with the text you pointed at. The app you pointed at stays in front.
 
-Wield is a native menu-bar app written in Swift. It uses Sparkle 2.9.6
+Wield is a native menu-bar app written in Swift. It uses Sparkle 2.11.0
 for signed updates. WieldCore has no third-party dependencies. MIT licensed.
 
 ## Build and run

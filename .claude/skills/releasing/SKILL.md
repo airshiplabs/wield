@@ -16,7 +16,7 @@ Use the matching private key in the owner’s login Keychain under the Sparkle
 account `com.airshiplabs.wield`. Back it up in a password manager. Keep the
 same key across releases so installed copies can verify the next update.
 An empty key disables the updater and blocks release.
-Sparkle 2.9.6 is pinned for Wield only. WieldCore has no dependencies.
+Sparkle 2.11.0 is pinned for Wield only. WieldCore has no dependencies.
 
 In GitHub's `release` environment, restrict deployments to protected `v*`
 tags. Configure the six secrets below. Use the exported base64 key as-is

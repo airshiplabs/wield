@@ -25,6 +25,7 @@ import sys
 import tempfile
 
 import harness
+import sparkle
 
 SCRIPTS = harness.ROOT / "scripts"
 SYSTEM_PYTHON = "/usr/bin/python3"
@@ -269,6 +270,8 @@ def release(evidence, directory):
 
 
 def package(evidence, directory):
+    if not sparkle.check_versions(evidence):
+        return
     # Isolate the output and test key from the developer's app and release files.
     copy_scripts(directory)
     scripts = directory / "scripts"
@@ -421,14 +424,12 @@ def attempt(evidence, name, body):
 def main():
     evidence = harness.Evidence("scripts", NOT_COVERED)
     attempt(evidence, "syntax", lambda: syntax(evidence))
-    if sys.argv[1:] == ["--package"]:
-        with tempfile.TemporaryDirectory(prefix="wield-package.") as temp:
-            attempt(evidence, "package", lambda: package(evidence, pathlib.Path(temp)))
-        return evidence.write()
-    attempt(evidence, "release-notes", lambda: release_notes(evidence))
     with tempfile.TemporaryDirectory(prefix="wield-verify-scripts.") as temporary:
         directory = pathlib.Path(temporary)
         attempt(evidence, "package", lambda: package(evidence, directory / "package"))
+        if sys.argv[1:] == ["--package"]:
+            return evidence.write()
+        attempt(evidence, "release-notes", lambda: release_notes(evidence))
         attempt(evidence, "cut-changelog", lambda: cut_changelog(evidence, directory / "cut"))
         attempt(evidence, "release", lambda: release(evidence, directory / "release"))
         attempt(evidence, "desktop-permit", lambda: desktop_permit(evidence, directory / "desktop-permit"))
