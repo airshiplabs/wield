@@ -25,6 +25,7 @@ final class SpeechListener {
     static var busy: Bool { active != nil }
     static func interruptActive() { active?.complete(.empty, .interrupted) }
 
+    private let rolloverInterval: Duration
     private let prepare: @MainActor () async throws -> any SpeechTranscribing
     private var input: (any SpeechTranscribing)?
     private var work: Task<Void, Never>?
@@ -42,7 +43,9 @@ final class SpeechListener {
     private var onEchoCancellation: ((Bool) -> Void)?
     private var onEnd: ((SpeechDrainPolicy.Result, SpeechFailure?) -> Void)?
 
-    init(prepare: @escaping @MainActor () async throws -> any SpeechTranscribing = { try await Microphone.authorized() }) {
+    init(rolloverInterval: Duration = .seconds(50),
+         prepare: @escaping @MainActor () async throws -> any SpeechTranscribing = { try await Microphone.authorized() }) {
+        self.rolloverInterval = rolloverInterval
         self.prepare = prepare
     }
 
@@ -50,19 +53,24 @@ final class SpeechListener {
     func register(_ combo: KeyCombo, mode: VoiceActivationMode = .holdToTalk,
                   onPress: @escaping () -> Void) throws -> HotKeyCenter.Token {
         var pressed: Int?
-        return try HotKeyCenter.shared.register(combo, onPress: { [weak self] in
+        let press = { [weak self] in
             guard let self else { return }
-            switch mode.press(listening: Self.active === self && self.drainStart == nil) {
+            switch mode.press(listening: Self.active === self && (self.drainStart == nil || self.rolling)) {
             case .start:
+                let previous = self.activation
                 onPress()
-                pressed = self.activation
+                pressed = self.activation != previous ? self.activation : nil
             case .finish: self.finishInput()
             case nil: break
             }
-        }, onRelease: { [weak self] in
+        }
+        guard mode.release == .finish else {
+            return try HotKeyCenter.shared.register(combo, action: press)
+        }
+        return try HotKeyCenter.shared.register(combo, onPress: press, onRelease: { [weak self] in
             defer { pressed = nil }
             guard let self, pressed == self.activation else { return }
-            if mode.release == .finish { self.finishInput() }
+            self.finishInput()
         }, onLostRelease: { [weak self] in
             defer { pressed = nil }
             guard let self, pressed == self.activation, Self.active === self else { return }
@@ -108,7 +116,7 @@ final class SpeechListener {
                 guard current == generation else { return }
                 onEchoCancellation?(processed)
                 if source.needsRollover {
-                    try await Task.sleep(for: .seconds(50))
+                    try await Task.sleep(for: rolloverInterval)
                     if current == generation { drain(rollover: true) }
                 }
             } catch {
@@ -157,9 +165,10 @@ final class SpeechListener {
             partial = text
             onText?(Dictation.draft(base: prefix, heard: text))
         case .final(let text):
-            if waitForRelease && drainStart == nil {
-                guard !text.isEmpty else { complete(.empty, .interrupted); return }
-                rolling = true
+            if drainStart == nil {
+                // Silence can end recognition immediately. Restarting here would repeatedly open the mic.
+                guard !text.allSatisfy(\.isWhitespace) else { complete(.empty, .interrupted); return }
+                rolling = waitForRelease
             }
             finishSegment(text)
         case .level(let level):
@@ -170,6 +179,8 @@ final class SpeechListener {
             recovered = true
             rolling = true
             finishSegment(nil)
+        case .interrupted:
+            complete(.empty, .interrupted)
         case .failed:
             if drainStart != nil { finishSegment(nil) }
             else { complete(.empty, .unavailable) }

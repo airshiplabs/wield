@@ -2,7 +2,7 @@ import AVFoundation
 import Speech
 
 enum SpeechEvent: Sendable {
-    case partial(String), final(String), level(Float), failed, configurationChanged
+    case partial(String), final(String), level(Float), failed, interrupted, configurationChanged
 }
 
 typealias SpeechReport = @MainActor @Sendable (SpeechEvent) -> Void

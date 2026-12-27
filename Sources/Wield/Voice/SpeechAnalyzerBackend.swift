@@ -24,7 +24,8 @@ final class SpeechAnalyzerBackend: SpeechBackend {
     private init(_ transcriber: SpeechTranscriber, _ format: AVAudioFormat) {
         self.transcriber = transcriber
         self.format = format
-        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingOldest(32))
+        // Allow about 2.7 seconds of startup at 1024 frames / 48 kHz. Keep memory bounded.
+        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingOldest(128))
         input = continuation
         analyzer = SpeechAnalyzer(inputSequence: stream, modules: [transcriber])
     }
@@ -52,12 +53,19 @@ final class SpeechAnalyzerBackend: SpeechBackend {
                                            _ report: @escaping SpeechReport) -> (AVAudioPCMBuffer) -> Void {
         var converter: AVAudioConverter?
         return { buffer in
+            guard buffer.frameLength > 0 else { return }
+            let rate = buffer.format.sampleRate
+            guard rate.isFinite, rate > 0,
+                  let capacity = AVAudioFrameCount(exactly: ceil(Double(buffer.frameLength) * format.sampleRate / rate)),
+                  capacity > 0 else {
+                Task { @MainActor in report(.interrupted) }
+                return
+            }
             if converter?.inputFormat != buffer.format {
                 converter = AVAudioConverter(from: buffer.format, to: format)
             }
-            let frames = ceil(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate)
-            guard let converter, let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else {
-                Task { @MainActor in report(.failed) }
+            guard let converter, let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else {
+                Task { @MainActor in report(.interrupted) }
                 return
             }
             var supplied = false
@@ -68,9 +76,10 @@ final class SpeechAnalyzerBackend: SpeechBackend {
                 return buffer
             }
             if status == .error {
-                Task { @MainActor in report(.failed) }
+                Task { @MainActor in report(.interrupted) }
             } else if output.frameLength > 0, case .dropped = input.yield(AnalyzerInput(buffer: output)) {
-                Task { @MainActor in report(.failed) }
+                // Audio loss invalidates the utterance. Never route an incomplete command.
+                Task { @MainActor in report(.interrupted) }
             }
         }
     }

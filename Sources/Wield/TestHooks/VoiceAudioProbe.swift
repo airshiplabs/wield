@@ -8,7 +8,7 @@ import WieldCore
 enum VoiceAudioProbe {
     private final class Input: SpeechTranscribing {
         var isRunning = false
-        let needsRollover = false
+        var needsRollover = false
         var starts = 0
         var finishes = 0
         var report: SpeechReport?
@@ -59,6 +59,8 @@ enum VoiceAudioProbe {
         var interrupted = false
         var warned = false
         var observed: [String: Bool] = [:]
+        observed["speaker"] = VoiceSpeaker.spokenText("one\u{202e}\n\u{0}two") == "one two"
+            && VoiceSpeaker.spokenText(String(repeating: "a", count: 300)).count == 240
         observed["finishEngine"] = try shutdown(finish: true)
         observed["cancelEngine"] = try shutdown(finish: false)
 
@@ -85,8 +87,9 @@ enum VoiceAudioProbe {
             }
         }
 
-        let token = try listener.register(combo, onPress: begin)
-        defer { center.unregister(token); listener.cancel() }
+        var acceptPress = true
+        let token = try listener.register(combo) { if acceptPress { begin() } }
+        defer { listener.cancel() }
         try key(true)
         try key(true)
         try await waitForStart(input)
@@ -162,6 +165,75 @@ enum VoiceAudioProbe {
         observed["oldRelease"] = input.isRunning
         listener.cancel()
 
+        try key(true)
+        try await waitForStart(input)
+        input.report?(.final("  "))
+        observed["blankHold"] = !SpeechListener.busy && interrupted && !input.isRunning
+        try key(false)
+        listener.cancel()
+
+        try key(true)
+        try await waitForStart(input)
+        try key(false)
+        input.report?(.partial("partial"))
+        input.report?(.interrupted)
+        observed["audioLoss"] = result == .empty && interrupted && !SpeechListener.busy
+
+        try key(true)
+        try await waitForStart(input)
+        try key(false)
+        acceptPress = false
+        try key(true)
+        center.simulatedKeys.remove(combo.keyCode)
+        try await Task.sleep(for: .milliseconds(240))
+        input.report?(.final("preserved"))
+        observed["declined"] = !interrupted && result == .final("preserved")
+        center.unregister(token)
+
+        let toggle = try listener.register(combo, mode: .toggle, onPress: begin)
+        try key(true)
+        try await waitForStart(input)
+        center.simulatedKeys.remove(combo.keyCode)
+        try await Task.sleep(for: .milliseconds(240))
+        observed["toggleLost"] = input.isRunning && !interrupted
+        try key(true)
+        input.report?(.final("toggle"))
+        observed["toggleFinish"] = result == .final("toggle") && !SpeechListener.busy
+        center.simulatedKeys.remove(combo.keyCode)
+        center.unregister(toggle)
+        listener.cancel()
+
+        // Accelerate the legacy timer for segment one, then deliver the recognizer final by hand.
+        for releaseDuringDrain in [false, true] {
+            let first = Input()
+            first.needsRollover = true
+            let second = Input()
+            let session = SpeechListener(rolloverInterval: .zero) { first.starts == 0 ? first : second }
+            var transcript: SpeechDrainPolicy.Result?
+            let hold = try session.register(combo) {
+                session.start(onText: { _ in }) { value, _ in transcript = value }
+            }
+            defer { center.unregister(hold); session.cancel() }
+            try key(true)
+            let deadline = ContinuousClock.now + .seconds(1)
+            while first.finishes == 0 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let draining = first.finishes == 1 && !first.isRunning && second.starts == 0 && transcript == nil
+            if releaseDuringDrain { try key(false) }
+            first.report?(.final("first"))
+            if releaseDuringDrain {
+                observed["midRollover"] = draining && transcript == .final("first")
+                    && !SpeechListener.busy && second.starts == 0
+            } else {
+                try await waitForStart(second)
+                try key(false)
+                second.report?(.final("second"))
+                observed["rollover"] = draining && transcript == .final("first second")
+                    && second.finishes == 1 && !second.isRunning && !SpeechListener.busy
+            }
+        }
+
         let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
         let model = ChatViewModel(chip: nil, appState: AppState(), contextTask: Task { nil }, listener: chat)
         model.inputMode = .typing
@@ -182,6 +254,16 @@ enum VoiceAudioProbe {
         try await waitForStart(other)
         model.endDictation()
         observed["close"] = !model.isListening && !other.isRunning && !SpeechListener.busy
+
+        for blank in ["", "  "] {
+            model.inputMode = .speech
+            model.beginInput()
+            try await waitForStart(other)
+            other.report?(.final(blank))
+            observed[blank.isEmpty ? "emptyChat" : "blankChat"] = !model.isListening && !other.isRunning
+                && !SpeechListener.busy && model.inputMode == .typing && model.draft == "Existing words. More"
+            model.endDictation()
+        }
 
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 128)!
         buffer.frameLength = 128
