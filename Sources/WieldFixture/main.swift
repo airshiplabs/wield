@@ -99,6 +99,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let scroll = NSTextView.scrollableTextView()
     private let canvas = Canvas()
     private let plain = NSTextField(string: "Ordinary field")
+    private let subject = NSTextField(string: "Draft subject")
     private let choice = FixtureChoice()
     private let details = NSButton(checkboxWithTitle: "Show details", target: nil, action: nil)
     private let password = PasswordField()
@@ -132,7 +133,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         textView.string = Self.paragraphs.joined(separator: "\n")
         canvas.frame = CGRect(x: 64, y: 308, width: 512, height: 148)
         plain.frame = CGRect(x: 64, y: 472, width: 240, height: 26)
-        plain.setAccessibilityLabel("Subject")
+        subject.frame = CGRect(x: 336, y: 514, width: 240, height: 26)
+        subject.setAccessibilityLabel("Subject")
+        content.addSubview(subject)
         choice.frame = CGRect(x: 64, y: 664, width: 200, height: 28)
         for title in ["Blue", "Green"] {
             let item = NSMenuItem(title: title, action: #selector(choose), keyEquivalent: "")
@@ -241,6 +244,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "plain": element(screenFrame(of: plain), text: plain.stringValue),
             "password": element(screenFrame(of: password), text: ""),
             "changing": element(screenFrame(of: changing), text: changing.stringValue),
+            "subject": subject.stringValue,
             "choice": choice.titleOfSelectedItem ?? "",
             "details": details.state == .on,
             "secure": changing.accessibilitySubrole() == .secureTextField,

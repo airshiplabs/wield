@@ -139,10 +139,12 @@ def fixture(e, session, directory, writer, reader):
     steps = [{"tool": "type", "text": sample, "replace": True, "id": field},
              {"tool": "select", "id": popup, "option": "Green"}, click]
     answer = writer.tool("batch", steps=steps, look_after=True)
+    if answer["isError"]:
+        raise harness.Failure("Fixture batch stopped: " + answer["content"][0]["text"])
     check(e, "three steps and fresh look", not answer["isError"]
           and "<pointed_content>" in answer["content"][0]["text"])
     state = harness.read_json(frames)
-    check(e, "fixture changed", state["plain"]["text"] == sample
+    check(e, "fixture changed", state["subject"] == sample and state["plain"]["text"] == "Ordinary field"
           and state["choice"] == "Green" and state["details"])
     writer.look()
     hold = directory / "hold"
