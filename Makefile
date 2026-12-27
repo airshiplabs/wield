@@ -1,4 +1,4 @@
-.PHONY: app run stop test e2e verify verify-app verify-site verify-scripts verify-up verify-down
+.PHONY: app run stop test e2e verify verify-voice verify-app verify-site verify-scripts verify-up verify-down
 
 app:
 	scripts/bundle.sh
@@ -16,7 +16,12 @@ test:
 e2e:
 	scripts/e2e.sh
 
-verify: test verify-scripts verify-site verify-app
+verify: test verify-voice verify-scripts verify-site verify-app
+
+verify-voice:
+	mkdir -p build
+	find Sources/WieldCore -name '*.swift' -print0 | xargs -0 swiftc -swift-version 6 -parse-as-library evals/VoiceApproval.swift -o build/verify-voice
+	build/verify-voice
 
 verify-app:
 	scripts/verify/build.sh

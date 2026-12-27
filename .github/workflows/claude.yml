@@ -3,7 +3,9 @@
 name: Claude
 
 on:
-  issue_comment:
+  # The pinned authorize job checks the comment author's write permission
+  # through the API before the job with secrets can run.
+  issue_comment: # zizmor: ignore[dangerous-triggers]
     types: [created]
   pull_request_review_comment:
     types: [created]
@@ -17,7 +19,7 @@ permissions:
 
 jobs:
   claude:
-    uses: airshiplabs/.github/.github/workflows/claude.yml@8ba73049d05c9f63221d9e4b37bb156b7d2fd29f # main
+    uses: airshiplabs/.github/.github/workflows/claude.yml@026ec9d6d953e48efc5c6be8ecf44a231022cb6c # main
     permissions:
       contents: write
       pull-requests: write
