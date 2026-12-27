@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Denver
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    # Review the release tool version and checksum in scripts/sparkle.sh
+    # with each Sparkle change. SwiftPM only manages the app framework.
+    groups:
+      swift-deps:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Denver
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
