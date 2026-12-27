@@ -23,6 +23,7 @@ import re
 import shutil
 import signal
 import statistics
+import subprocess
 import sys
 import threading
 import time
@@ -869,7 +870,7 @@ def shipped_build(evidence):
         rights = harness.run("codesign", "-d", "--entitlements", "-", "--xml", path).stdout
         evidence.check(name, (helper or "Sparkle.framework") + " signed without Wield's microphone entitlement",
                        "com.apple.security.device.audio-input" not in rights, "no microphone", rights or "none")
-    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio"]
+    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio", "--verify-voice-ui"]
 
     def hook_strings(path):
         strings = harness.run("strings", "-a", path).stdout
@@ -884,7 +885,73 @@ def shipped_build(evidence):
     )
 
 
+def voice_ui(evidence, name, checks):
+    directory = evidence.directory / name
+    directory.mkdir()
+    run = subprocess.run(
+        [harness.WIELD_BINARY, "--verify-voice-ui", name],
+        env={**os.environ, "WIELD_VERIFY_HEADLESS": "0", "WIELD_VERIFY_DIR": str(directory)},
+        capture_output=True, text=True, timeout=20,
+    )
+    if not evidence.check(name, "the headless UI probe finished", run.returncode == 0, 0, run.returncode):
+        return
+    data = json.loads(run.stdout)
+    for key, label in checks.items():
+        evidence.check(name, label, data.get(key) is True, True, data.get(key))
+    evidence.check(name, "fixture transcript absent from logs", "audio-fixture" not in run.stdout + run.stderr,
+                   "absent", "present" if "audio-fixture" in run.stdout + run.stderr else "absent")
+    for picture in sorted(directory.glob("*.png")):
+        shutil.move(picture, evidence.picture_path(picture.stem))
+
+
+def voice_overlay(evidence):
+    voice_ui(evidence, "voice_overlay", {
+        "onePause": "pausing once interrupts once despite stray speech",
+        "resume": "resume resets the menu and clears old instructions without restarting capture",
+        "scrollInside": "scrolling in the voice bar preserves preview marks and pending approval",
+        "scrollOutside": "scrolling outside the voice bar invalidates approval and marks",
+        "meter-light": "the passive light meter has at least 3:1 contrast",
+        "meter-dark": "the passive dark meter has at least 3:1 contrast",
+        "latest": "changing only the last words changes the visible listening transcript",
+        "fullGuide": "Review expands the bar and keeps the entire instruction beyond 240 characters",
+        "stationary": "opening Review leaves the armed approval frame unchanged",
+        "motion": "Reduce Motion keeps the bar still across two different sound levels",
+        "expired": "an expired approval pauses and removes the preview",
+        "undo": "only a valid inverse opens an undo preview with no immediate approval",
+        "idle": "no HUD or capture on launch",
+        "passive": "the bar stays passive with a 400 point width and a 16 point bottom gap",
+        "partial": "speech replaces partials and meter updates at most ten times per second",
+        "menu": "the status menu and bar agree on the mic state",
+        "announce": "no speech or level updates trigger announcements",
+        "transparent": "marks pass clicks through and stay out of the accessibility tree",
+        "appearance": "light and dark marks draw and avoid capture",
+        "unsafe": "unknown capture safety produces no marks",
+        "expiry": "marks expire without another event",
+        "drift": "display changes clear marks and the session",
+        "review": "only explicit review allows keys",
+        "mode": "changing modes discards the transcript and approval",
+        "approval": "unverified and stale clicks never approve",
+        "consume": "each verified preview can be consumed only once",
+        "pause": "pause invalidates the approval ID and undo",
+        "focus": "no activation or windows above the wallpaper",
+    })
+
+
+def voice_settings(evidence):
+    voice_ui(evidence, "voice_settings", {
+        "defaults": "Guide and Hold-to-Talk with no shortcut, playback or wake listener",
+        "reserved": "Esc, Point and Ask cannot replace a valid shortcut",
+        "conflict": "a rejected registration preserves the prior shortcut",
+        "persist": "voice preferences survive reload without starting capture",
+        "permission": "four permission states and two separate Settings links",
+        "privacy": "only available local speech shows the on-device disclosure",
+        "form": "Voice settings fit the Settings window and stay passive",
+    })
+
+
 SCENARIOS = [
+    ("voice_overlay", None, voice_overlay),
+    ("voice_settings", None, voice_settings),
     ("launch", "stub", launch),
     ("point_and_ask", "stub", point_and_ask),
     ("secure_fields", "stub", secure_fields),

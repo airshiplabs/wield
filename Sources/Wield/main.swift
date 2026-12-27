@@ -1,6 +1,19 @@
 import AppKit
 
 #if WIELD_TEST_HOOKS
+if Headless.isOn && CommandLine.arguments.contains("--verify-voice-ui") {
+    _ = NSApplication.shared
+    Task { @MainActor in
+        do {
+            let observations = try await VoiceUIProbe.run(settings: CommandLine.arguments.contains("voice_settings"))
+            FileHandle.standardOutput.write(try JSONEncoder().encode(observations))
+            exit(0)
+        } catch { exit(1) }
+    }
+    RunLoop.main.run()
+    exit(1)
+}
+
 if Headless.isOn && CommandLine.arguments.contains("--verify-voice-audio") {
     Task { @MainActor in
         do {

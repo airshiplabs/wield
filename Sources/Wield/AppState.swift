@@ -47,6 +47,12 @@ final class AppState {
         didSet { Profile.defaults.set(defaultInputMode.rawValue, forKey: Self.inputModeDefaultsKey) }
     }
 
+    let voice: VoicePreferences
+
+    func setVoiceShortcut(_ shortcut: KeyCombo?) {
+        voice.record(shortcut, excluding: [hotKey, askHotKey])
+    }
+
     var hotKeyError: String?
     var askHotKeyError: String?
     var reportedModels: [UUID: String] = [:]
@@ -55,7 +61,8 @@ final class AppState {
     @ObservationIgnored var onHotKeyChange: (() -> Void)?
     @ObservationIgnored private let store: ConnectionStore
 
-    init() {
+    init(voice: VoicePreferences = VoicePreferences()) {
+        self.voice = voice
         store = ConnectionStore(fileURL: Profile.directory.appendingPathComponent("connections.json"))
         do {
             settings = try store.load()
@@ -128,5 +135,63 @@ final class AppState {
         } catch {
             Log.app.error("could not save connections: \(error.localizedDescription, privacy: .public)")
         }
+    }
+}
+
+@MainActor
+@Observable
+final class VoicePreferences {
+    private let defaults: UserDefaults
+    var activation: VoiceActivationMode {
+        didSet { defaults.set(activation.rawValue, forKey: "VoiceActivation") }
+    }
+    var mode: VoiceControlMode {
+        didSet { defaults.set(mode == .act, forKey: "VoiceActPreview") }
+    }
+    var spoken: Bool {
+        didSet {
+            defaults.set(spoken, forKey: "VoiceSpoken")
+            if !spoken { VoiceSpeaker.shared.stop() }
+        }
+    }
+    var voiceID: String {
+        didSet { defaults.set(voiceID, forKey: "VoiceID") }
+    }
+    private(set) var shortcut: KeyCombo?
+    private(set) var error: String?
+
+    init(defaults: UserDefaults = Profile.defaults) {
+        self.defaults = defaults
+        activation = defaults.string(forKey: "VoiceActivation") == VoiceActivationMode.toggle.rawValue ? .toggle : .holdToTalk
+        mode = defaults.bool(forKey: "VoiceActPreview") ? .act : .guide
+        spoken = defaults.bool(forKey: "VoiceSpoken")
+        voiceID = defaults.string(forKey: "VoiceID") ?? ""
+        shortcut = defaults.data(forKey: "VoiceShortcut").flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) }
+    }
+
+    func conflicts(_ other: KeyCombo) -> Bool {
+        shortcut?.keyCode == other.keyCode && shortcut?.carbonModifiers == other.carbonModifiers
+    }
+
+    func record(_ candidate: KeyCombo?, excluding reserved: [KeyCombo],
+                validate: (KeyCombo) throws -> Void = { combo in
+                    let token = try HotKeyCenter.shared.register(combo) {}
+                    HotKeyCenter.shared.unregister(token)
+                }) {
+        error = nil
+        if let candidate {
+            guard candidate.keyCode != KeyCombo.escape.keyCode, candidate.carbonModifiers != 0,
+                  !reserved.contains(where: {
+                      $0.keyCode == candidate.keyCode && $0.carbonModifiers == candidate.carbonModifiers
+                  }) else {
+                error = "Choose a shortcut other than Esc, Point or Ask."
+                return
+            }
+            if conflicts(candidate) { return }
+            do { try validate(candidate) }
+            catch { self.error = error.localizedDescription; return }
+        }
+        shortcut = candidate
+        defaults.set(candidate.flatMap { try? JSONEncoder().encode($0) }, forKey: "VoiceShortcut")
     }
 }

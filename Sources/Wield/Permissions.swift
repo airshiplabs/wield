@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import Speech
 import ApplicationServices
 @preconcurrency import ScreenCaptureKit
 
@@ -41,5 +43,64 @@ enum Permissions {
     private static func open(_ settingsURL: String) {
         guard let url = URL(string: settingsURL) else { return }
         NSWorkspace.shared.open(url)
+    }
+}
+
+
+extension Permissions {
+    enum VoiceStatus: String, CaseIterable {
+        case notRequested = "Not requested", allowed = "Allowed", denied = "Denied", restricted = "Restricted"
+    }
+
+    @MainActor enum VoicePermission: String, CaseIterable {
+        case microphone = "Microphone", speech = "Speech Recognition"
+
+        var status: VoiceStatus { self == .microphone ? microphoneStatus : speechRecognitionStatus }
+
+        var pane: String {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_" +
+                (self == .microphone ? "Microphone" : "SpeechRecognition")
+        }
+
+        func request() {
+            guard Desktop.allowsLiveInput else { return }
+            switch status {
+            case .denied: Permissions.open(pane)
+            case .notRequested:
+                switch self {
+                case .microphone: AVCaptureDevice.requestAccess(for: .audio) { _ in }
+                case .speech: SFSpeechRecognizer.requestAuthorization { _ in }
+                }
+            case .restricted, .allowed: break
+            }
+        }
+    }
+
+    static var microphoneStatus: VoiceStatus {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .notDetermined: .notRequested
+        case .authorized: .allowed
+        case .denied: .denied
+        default: .restricted
+        }
+    }
+
+    static var speechRecognitionStatus: VoiceStatus {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .notDetermined: .notRequested
+        case .authorized: .allowed
+        case .denied: .denied
+        default: .restricted
+        }
+    }
+
+    static func localSpeechAvailable() async -> Bool {
+        #if arch(arm64)
+        if #available(macOS 26, *), SpeechTranscriber.isAvailable,
+           let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current),
+           await SpeechTranscriber.installedLocales.contains(locale) { return true }
+        #endif
+        guard let recognizer = SFSpeechRecognizer() else { return false }
+        return recognizer.isAvailable && recognizer.supportsOnDeviceRecognition
     }
 }

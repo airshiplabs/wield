@@ -27,28 +27,28 @@ public struct OpenAICompatibleConnection: Connection {
         acceptsImages: Bool
     ) throws -> Data {
         let imagePNG = acceptsImages ? request.screenshot : nil
-        let system = PromptComposer.systemPrompt(
-            for: request.context,
-            image: imagePNG == nil ? .none : .attached,
-            allowsActions: request.allowsActions
-        )
+        let image: PromptComposer.ImageLocation = imagePNG == nil ? .none : .attached
+        let system = request.isGuide
+            ? PromptComposer.guideSystemPrompt(for: request.context, image: image)
+            : PromptComposer.systemPrompt(for: request.context, image: image, allowsActions: request.allowsActions)
         var messages: [[String: Any]] = [["role": "system", "content": system]]
         // A new Act screenshot belongs to the latest observation. Ask retains the original image.
         let imageIndex = request.allowsActions
             ? request.messages.lastIndex { $0.role == .user }
             : request.messages.firstIndex { $0.role == .user }
         for (index, message) in request.messages.enumerated() {
+            let text = request.isGuide ? PromptComposer.escapeTags(message.text) : message.text
             if let imagePNG, index == imageIndex {
                 let dataURL = "data:image/png;base64," + imagePNG.base64EncodedString()
                 messages.append([
                     "role": message.role.rawValue,
                     "content": [
-                        ["type": "text", "text": message.text],
+                        ["type": "text", "text": text],
                         ["type": "image_url", "image_url": ["url": dataURL]],
                     ],
                 ])
             } else {
-                messages.append(["role": message.role.rawValue, "content": message.text])
+                messages.append(["role": message.role.rawValue, "content": text])
             }
         }
         let body: [String: Any] = ["model": model, "stream": true, "messages": messages]

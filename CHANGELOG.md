@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings has a Voice tab for checking permissions, previewing spoken replies
+  and choosing voice preferences. Global voice control is not enabled yet.
+
 ### Changed
 
 - Dictation now requires on-device speech recognition and stops when you

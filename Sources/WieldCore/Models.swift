@@ -66,12 +66,30 @@ public struct ChatRequest: Sendable, Equatable {
     public var context: PointContext?
     public var messages: [ChatMessage]
 
-    public var allowsActions: Bool
+    private enum Mode: Sendable { case ask, guide, act }
+    private var mode: Mode = .ask
+    public var isGuide: Bool { mode == .guide }
 
-    var screenshot: Data? { allowsActions ? context?.picture?.png : context?.imagePNG }
+    public var allowsActions: Bool {
+        get { mode == .act }
+        set { if !isGuide { mode = newValue ? .act : .ask } }
+    }
+
+    public init(guide context: PointContext?, messages: [ChatMessage]) {
+        self.init(context: context, messages: messages)
+        mode = .guide
+    }
+
+    var screenshot: Data? {
+        switch mode {
+        case .ask: context?.imagePNG
+        case .guide: context?.picture?.png ?? context?.imagePNG
+        case .act: context?.picture?.png
+        }
+    }
 
     public init(context: PointContext?, messages: [ChatMessage], allowsActions: Bool = false) {
-        self.allowsActions = allowsActions
+        mode = allowsActions ? .act : .ask
         self.context = context
         self.messages = messages
     }
