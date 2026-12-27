@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/desktop-checks.yml
+      - .swiftlint.yml
+      - evals/**
+      - scripts/**/*.swift
       - Makefile
       - Package.swift
       - Resources/**
@@ -30,7 +33,17 @@ jobs:
       WIELD_SIGN_IDENTITY: '-'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and install SwiftLint 0.65.1
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip -o swiftlint.zip
+          echo 'c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0  swiftlint.zip' | shasum -a 256 -c -
+          unzip swiftlint.zip swiftlint
+      - run: '"$RUNNER_TEMP/swiftlint" lint --strict Sources Tests scripts evals Package.swift'
       - run: swift test
+      - run: make verify-voice
       - name: Let Wield read and record this runner's screen
         run: |
           for service in kTCCServiceAccessibility kTCCServiceScreenCapture; do
