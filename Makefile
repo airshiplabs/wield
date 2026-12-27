@@ -1,4 +1,4 @@
-.PHONY: app run stop test e2e verify verify-voice verify-app verify-site verify-scripts verify-up verify-down
+.PHONY: app run stop test check install-hooks e2e verify verify-voice verify-app verify-site verify-scripts verify-up verify-down
 
 app:
 	scripts/bundle.sh
@@ -10,7 +10,14 @@ stop:
 	-pkill -x Wield
 	while pgrep -x Wield >/dev/null; do sleep 0.1; done
 
+check: test
+
+install-hooks:
+	scripts/install-git-hooks.sh
+
 test:
+	scripts/check-zizmor.sh
+	scripts/test-zizmor-hook.sh
 	swift test --disable-keychain --force-resolved-versions
 
 e2e:
