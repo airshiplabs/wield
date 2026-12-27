@@ -91,11 +91,11 @@ final class ClosedMenuReader: @unchecked Sendable {
         }
     }
 
-    /// Never press cached AX handles. Risky paths stay unavailable until the approval coordinator is wired.
-    func pressMenuItem(path: [String], pid: pid_t) async -> Bool {
+    /// Never press cached AX handles. Risky paths require a live voice approval for this exact command.
+    func pressMenuItem(path: [String], pid: pid_t, approval: VoiceAuthorization? = nil, scan: WindowScan? = nil) async -> Bool {
         await reader.onQueue { [self] in
             guard path.count >= 2, path.count <= 16,
-                  !path.contains(where: { MenuCommand(title: $0).requiresHardwareApproval }),
+                  approval != nil || !path.contains(where: { MenuCommand(title: $0).requiresHardwareApproval }),
                   let root = menuBar(pid), let cursor, cursor.pid == pid, cursor.root == root,
                   cursor.snapshot.entries.filter({ $0.path == path }).count == 1 else { return false }
             var parent = root
@@ -110,6 +110,11 @@ final class ClosedMenuReader: @unchecked Sendable {
                     guard nested.isEmpty, reader.string(item, kAXRoleAttribute) == kAXMenuItemRole,
                           reader.copy(item, kAXEnabledAttribute) as? Bool == true,
                           menuBar(pid) == root, reader.string(item, kAXTitleAttribute) == name else { return false }
+                    if let approval {
+                        guard let scan, reader.matchesOnQueue(scan),
+                              let app = reader.activeApplication(pid: pid)?.1.bundleIdentifier,
+                              approval.permits(.menu(path: path, appBundleID: app), pid: pid) else { return false }
+                    }
                     self.cursor = nil
                     return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
                 }

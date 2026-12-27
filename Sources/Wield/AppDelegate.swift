@@ -6,6 +6,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let appState = AppState()
     private let reader = ElementReader()
     private let voiceBar = VoiceBar()
+    private lazy var voice = VoiceControlCoordinator(bar: voiceBar, state: appState, reader: reader)
+    #if WIELD_TEST_HOOKS
+    private let simulatedVoice = VoiceFixture()
+    private lazy var simulatedCoordinator = VoiceControlCoordinator(bar: voiceBar, state: appState, reader: reader,
+        listener: SpeechListener { [unowned self] in self.simulatedVoice })
+    #endif
     private let chatPanel = ChatPanelController()
     private let settingsWindow = SettingsWindowController()
     private lazy var pointMode = PointModeController(reader: reader)
@@ -32,6 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for item in updateItems { item.title = appState.updateTitle }
         }
         installMainMenu()
+        voice.prepareUI = { [weak self] in
+            self?.pointMode.stop()
+            self?.chatPanel.close()
+        }
         installStatusItem()
         SystemSleepLockObserver.shared.onInterrupt = { [weak self] in self?.voiceBar.stop() }
         appState.onHotKeyChange = { [weak self] in self?.registerHotKeys() }
@@ -70,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         chatPanel.close()
         Task {
             let selected = await reader.focusedSelection()
-            guard !pointMode.isActive else { return }
+            guard voiceBar.panel == nil, !pointMode.isActive else { return }
             pointMode.start(preselected: selected)
         }
     }
@@ -188,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Log.app.error("\(error.localizedDescription, privacy: .public)")
             showSettings()
         }
+        voice.register()
         pointMenuItem?.title = "Point at Something  \(appState.hotKey.display)"
         askMenuItem?.title = "Ask Without Pointing  \(appState.askHotKey.display)"
     }
@@ -226,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let ask = menu.addItem(withTitle: "Ask Without Pointing", action: #selector(askWithoutPointing), keyEquivalent: "")
         ask.target = self
         askMenuItem = ask
-        voiceBar.install(in: menu, button: item.button)
+        voice.install(in: menu, item: item)
         menu.addItem(.separator())
         addUpdateItems(to: menu)
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
@@ -335,6 +346,37 @@ extension AppDelegate {
 
         let name = try text("command")
         switch name {
+        case "voice-press", "voice-release", "voice-transcript", "voice-state", "voice-lock":
+            guard Headless.isOn else { throw ControlError("Headless voice only") }
+            switch name {
+            case "voice-press":
+                simulatedCoordinator.fixture = simulatedVoice
+                simulatedCoordinator.start()
+            case "voice-release": if voiceBar.mic == .listening { simulatedCoordinator.toggle() }
+            case "voice-transcript":
+                let line = try text("text")
+                if command["final"] as? Bool == true { simulatedVoice.report?(.final(line)) }
+                else { simulatedVoice.report?(.partial(line)) }
+            case "voice-lock": SystemSleepLockObserver.shared.interrupt()
+            default: break
+            }
+            return ["listening": simulatedVoice.isRunning, "visible": voiceBar.panel != nil,
+                    "effects": simulatedVoice.effects.count, "pending": voiceBar.session.pendingApproval != nil]
+        case "verify-guide-overlay":
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.airshiplabs.wield.fixture",
+                  let pid = pid_t(exactly: try number("pid")),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw ControlError("No fixture") }
+            let center = try point("x", "y")
+            let capture = CGRect(x: center.x - 100, y: center.y - 30, width: 200, height: 60)
+            let target = ScreenGeometry.flipped(capture, primaryScreenHeight: Probe.primaryScreenHeight)
+            guard voiceBar.start(target: target) else { throw ControlError("No voice bar") }
+            voiceBar.route("Show the button")
+            let reply = GuideReply(#"Here. <wield_annotations>{"ttl":10,"annotations":[{"kind":"highlight","rect":[0.1,0.2,0.8,0.6]}]}</wield_annotations>"#)
+            voiceBar.guide(reply, index: 1, capture: capture) { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+            let visible = voiceBar.marks.windows.contains { $0.isVisible && $0.ignoresMouseEvents && $0.frame.intersects(target) }
+            return ["visible": visible, "passive": !NSApp.isActive && voiceBar.panel?.isKeyWindow == false]
+        case "verify-guide-stop":
+            voiceBar.stop()
         case "verify-grounding":
             guard let pid = pid_t(exactly: try number("pid")) else { throw ControlError("Invalid fixture pid") }
             return try await GroundingProbe.fixture(reader: reader, pid: pid, fieldCenter: point("x", "y"))

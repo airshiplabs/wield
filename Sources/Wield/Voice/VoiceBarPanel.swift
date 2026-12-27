@@ -31,7 +31,7 @@ final class VoiceBar {
     enum Microphone: String { case off = "Mic off", listening = "Listening", wake = "Wake word on" }
 
     struct Preview {
-        enum Effect: String { case replacement, click, scroll, typing, undo }
+        enum Effect: String { case replacement, click, scroll, typing, undo, menu, layout, shortcut, launch, focus }
         let app: String
         let change: String
         let effect: Effect
@@ -41,6 +41,7 @@ final class VoiceBar {
     private(set) var session = VoiceSessionState(id: UUID())
     private(set) var mic: Microphone = .off
     private(set) var transcript = ""
+    var echoWarning = false
     private(set) var level: Float = 0
     private(set) var preview: Preview?
     private(set) var reviewing = false {
@@ -53,6 +54,8 @@ final class VoiceBar {
     private(set) var panel: VoiceBarPanel?
     private(set) var undoPreview: (() -> Preview?)?
     let marks = VoiceAnnotations()
+    var onUndo: (() -> Void)?
+    var onChange: (() -> Void)?
     var onStop: (() -> Void)?
     var onApproved: ((VoiceSessionState.ApprovalID) -> Void)?
     var onMode: ((VoiceControlMode) -> Void)?
@@ -83,6 +86,7 @@ final class VoiceBar {
     }
 
     private func updateMenu() {
+        onChange?()
         status.title = "\(session.mode == .guide ? "Guide" : "Act") · \(mic.rawValue)"
         for item in [status, reviewItem, pauseItem, stopItem] { item.isHidden = panel == nil }
         pauseItem.isHidden = panel == nil || session.phase == .paused || session.phase == .error
@@ -131,11 +135,41 @@ final class VoiceBar {
 
     func microphone(_ state: Microphone) {
         guard panel?.isVisible == true, session.phase == .listening || state == .off else { return }
+        echoWarning = false
         mic = state
         level = 0
         nextSample = .now
         updateMenu()
         if state != .off { speakStatus(state.rawValue) }
+    }
+
+    func fail(_ reason: String) {
+        guard panel != nil else { return }
+        session.handle(.fail)
+        interrupt()
+        transcript = ""
+        step = ""
+        instruction = reason
+        layout()
+        changed()
+        speakStatus(reason)
+    }
+
+    func complete() {
+        session.handle(.finish)
+        changed()
+    }
+
+    func beginUndo() {
+        guard session.phase == .idle, undoPreview != nil, session.mode == .act else { return }
+        session = VoiceSessionState(id: UUID(), mode: .act)
+        session.handle(.start)
+        route("Restore window")
+    }
+
+    func speaking() {
+        session.handle(.speak)
+        changed()
     }
 
     func partial(_ text: String, rms: Float, now: ContinuousClock.Instant = .now) {
@@ -200,6 +234,7 @@ final class VoiceBar {
         marks.clear()
         undoPreview = nil
         session.handle(.requestApproval)
+        expiry?.cancel()
         preview = value
         layout()
         changed()
@@ -238,6 +273,7 @@ final class VoiceBar {
     }
 
     func reviewUndo() {
+        if let onUndo { onUndo(); return }
         guard let inverse = undoPreview?(), inverse.effect == .undo, inverse.expires > .now else { undoPreview = nil; return }
         requestApproval(inverse)
     }
@@ -260,6 +296,7 @@ final class VoiceBar {
         preview = nil
         undoPreview = nil
         marks.clear()
+        echoWarning = false
         mic = .off
         level = 0
         VoiceSpeaker.shared.stop()

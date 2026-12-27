@@ -8,8 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Settings has a Voice tab for checking permissions, previewing spoken replies
-  and choosing voice preferences. Global voice control is not enabled yet.
+- Use the Voice menu or a Hold-to-Talk or Toggle shortcut to ask about the
+  active window. Guide shows where to look. Act previews each change and
+  requires a physical click before it runs. Set permissions and spoken
+  replies in Settings › Voice.
 - Connect a local MCP client through `Wield --mcp`. Each agent needs its
   own token and a list of permitted apps. Access starts read-only.
 

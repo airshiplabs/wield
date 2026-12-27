@@ -63,10 +63,12 @@ struct VoiceBarView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                Text(verbatim: bodyLine)
-                    .truncationMode(bar.mic == .listening ? .head : .tail)
-                    .lineLimit(2, reservesSpace: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                GeometryReader { proxy in
+                    let line = bar.mic == .listening ? Self.suffix(bodyLine, width: proxy.size.width) : bodyLine
+                    Text(verbatim: line)
+                        .lineLimit(2, reservesSpace: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                }
             }
             ViewThatFits(in: .horizontal) {
                 HStack { progress; Spacer(); controls }
@@ -82,6 +84,24 @@ struct VoiceBarView: View {
         .onChange(of: bar.session.pendingApproval) { if bar.reviewing && bar.preview != nil { focus = .cancel } }
     }
 
+    /// Keep whole words and a single leading ellipsis in the live two-line transcript.
+    static func suffix(_ line: String, width: CGFloat) -> String {
+        let font = NSFont.preferredFont(forTextStyle: .body)
+        func fits(_ value: String) -> Bool {
+            let size = (value as NSString).boundingRect(with: NSSize(width: max(1, width - 6), height: 1000),
+                options: [.usesLineFragmentOrigin], attributes: [.font: font])
+            return size.height <= 2 * ceil(font.ascender - font.descender + font.leading)
+        }
+        if fits(line) { return line }
+        var tail = ""
+        for word in line.split(whereSeparator: \.isWhitespace).reversed() {
+            let candidate = " " + word + tail
+            guard fits("…" + candidate) else { break }
+            tail = candidate
+        }
+        return "…" + tail
+    }
+
     private var bodyLine: String {
         if !bar.instruction.isEmpty { return bar.instruction }
         if !bar.transcript.isEmpty { return "“\(bar.transcript)”" }
@@ -89,7 +109,7 @@ struct VoiceBarView: View {
     }
 
     private var progress: some View {
-        Text(bar.step).monospacedDigit().font(.callout).lineLimit(1)
+        Text(bar.mic == .listening && bar.echoWarning ? "Use headphones" : bar.step).monospacedDigit().font(.callout).lineLimit(1)
     }
 
     @ViewBuilder private var controls: some View {

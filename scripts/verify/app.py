@@ -870,7 +870,7 @@ def shipped_build(evidence):
         rights = harness.run("codesign", "-d", "--entitlements", "-", "--xml", path).stdout
         evidence.check(name, (helper or "Sparkle.framework") + " signed without Wield's microphone entitlement",
                        "com.apple.security.device.audio-input" not in rights, "no microphone", rights or "none")
-    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio", "--verify-voice-ui", "verify-grounding"]
+    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio", "--verify-voice-ui", "verify-grounding", "voice_integration", "verify-guide-overlay", "voice-press"]
 
     def hook_strings(path):
         strings = harness.run("strings", "-a", path).stdout
@@ -897,7 +897,8 @@ def voice_ui(evidence, name, checks):
         return
     data = json.loads(run.stdout)
     for key, label in checks.items():
-        evidence.check(name, label, data.get(key) is True, True, data.get(key))
+        scenario = key if name == "voice_integration" and key.startswith("voice_") else name
+        evidence.check(scenario, label, data.get(key) is True, True, data.get(key))
     evidence.check(name, "fixture transcript absent from logs", "audio-fixture" not in run.stdout + run.stderr,
                    "absent", "present" if "audio-fixture" in run.stdout + run.stderr else "absent")
     for picture in sorted(directory.glob("*.png")):
@@ -940,6 +941,41 @@ def whole_window(run):
                run.fixture["window"], lambda _: run.fixture_now()["window"])
     attempted = (run.directory / "fixture.json.secure-read").exists()
     run.e.check("whole_window", "no secure AX value or selection was requested", not attempted, False, attempted)
+
+    x, y = run.point("button")
+    before = run.fixture_now()["buttonPresses"]
+    try:
+        guide = run.wield.send("verify-guide-overlay", pid=run.fixture["pid"], x=x, y=y)
+        run.e.check("voice_guiding", "a passive Guide mark covers the button",
+                    guide.get("visible") and guide.get("passive"), True, guide)
+        run.move(x, y)
+        run.click(x, y)
+        run.expect("voice_guiding", "the fixture receives exactly one click through the mark",
+                   lambda s: run.fixture_now()["buttonPresses"] == before + 1 and not s["active"],
+                   before + 1, lambda _: run.fixture_now()["buttonPresses"])
+    finally:
+        run.wield.send("verify-guide-stop")
+
+
+def voice_integration(evidence):
+    voice_ui(evidence, "voice_integration", {
+        "voice_idle": "Guide starts with no capture or panel",
+        "voice_listening": "partial text replaces in place and finish closes capture first",
+        "voice_routing": "close the dialog cannot quit the application",
+        "voice_guiding": "Guide annotates without dispatch or activation",
+        "voice_planning": "an empty plan dispatches nothing",
+        "voice_awaitingHardwareApproval": "speech, keys, AXPress, early and synthetic events grant nothing",
+        "voice_acting": "only one approved menu effect runs even on replay",
+        "voice_speaking": "spoken replies stop on interruption and yield to VoiceOver",
+        "voice_paused": "pause drops consent and requires a new preview",
+        "voice_barge_in": "stop, cancel, input, lock, sleep and Esc halt and reject late results",
+        "voice_error": "a refused app cannot start capture",
+        "voice_permission_missing": "denial, restriction and revocation close capture",
+        "voice_complete": "tile and restore each need a fresh approval",
+        "drift": "a changed target cancels dispatch and removes Undo",
+        "nextStep": "a new observation requires new consent and input cancels pending dispatch",
+        "indicators": "loss of mic status stops listening",
+    })
 
 
 def voice_overlay(evidence):
@@ -989,6 +1025,7 @@ def voice_settings(evidence):
 
 SCENARIOS = [
     ("grounding_pixels", None, grounding_pixels),
+    ("voice_integration", None, voice_integration),
     ("voice_overlay", None, voice_overlay),
     ("voice_settings", None, voice_settings),
     ("launch", "stub", launch),

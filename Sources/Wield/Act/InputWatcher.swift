@@ -6,6 +6,8 @@ import WieldCore
 /// category and source, never the key or the text.
 @MainActor
 final class InputWatcher {
+    /// Let the owner keep its own controls interactive without accepting input elsewhere.
+    var ignores: ((NSEvent) -> Bool)?
     private var monitor: Any?
     private var localMonitor: Any?
     private var secureInputTimer: Timer?
@@ -24,18 +26,18 @@ final class InputWatcher {
     func start(onInput: @escaping @MainActor (TaskLoop.Pause) -> Void, onKeysHidden: @escaping @MainActor (Bool) -> Void) {
         guard Desktop.allowsLiveInput else { return }
         if monitor == nil {
-            monitor = NSEvent.addGlobalMonitorForEvents(matching: Self.watched) { event in
+            monitor = NSEvent.addGlobalMonitorForEvents(matching: Self.watched) { [weak self] event in
                 // A global monitor's handler runs on the main thread.
                 MainActor.assumeIsolated {
-                    guard let why = Self.pause(for: event) else { return }
+                    guard self?.ignores?(event) != true, let why = Self.pause(for: event) else { return }
                     onInput(why)
                 }
             }
         }
         if localMonitor == nil {
-            localMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.watched) { event in
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.watched) { [weak self] event in
                 MainActor.assumeIsolated {
-                    if let why = Self.pause(for: event) { onInput(why) }
+                    if self?.ignores?(event) != true, let why = Self.pause(for: event) { onInput(why) }
                 }
                 return event
             }

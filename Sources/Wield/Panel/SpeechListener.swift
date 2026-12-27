@@ -30,6 +30,8 @@ final class SpeechListener {
     private var input: (any SpeechTranscribing)?
     private var work: Task<Void, Never>?
     private var generation = 0
+    var canBegin: (() -> Bool)?
+    var onClose: (() -> Void)?
     private var activation = 0
     private var drainStart: ContinuousClock.Instant?
     private var rolling = false
@@ -107,7 +109,7 @@ final class SpeechListener {
             do {
                 let source = try await prepare()
                 guard current == generation else { source.cancel(); return }
-                guard !VoiceSpeaker.shared.isSpeaking else { source.cancel(); throw SpeechFailure.interrupted }
+                guard canBegin?() != false, !VoiceSpeaker.shared.isSpeaking else { source.cancel(); throw SpeechFailure.interrupted }
                 input = source
                 let processed = try source.start { [weak self] event in
                     guard let self, current == self.generation else { return }
@@ -145,6 +147,7 @@ final class SpeechListener {
         drainStart = start
         work?.cancel()
         input?.finishInput()
+        if !rollover { onClose?() }
         guard current == generation else { return }
         precondition(input?.isRunning != true)
         work = Task { [weak self] in
