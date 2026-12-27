@@ -21,17 +21,23 @@ final class AboutWindow {
         if window == nil {
             let view = VStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 80, height: 80)
-                Text("Wield").font(.title.bold())
-                Text("Version \(appState.version)").foregroundStyle(.secondary)
+                Text("Wield").font(.title.bold()).lineLimit(1).fixedSize()
+                Text("Version \(appState.version)").foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 UpdateButton(appState: appState)
+                    .fixedSize()
                     #if WIELD_TEST_HOOKS
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [weak self] in
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("About content")) } action: { [weak self] in
                         self?.buttonFrame = $0
                     }
                     #endif
                     .padding(.top, 6)
             }
             .padding(28)
+            .frame(minWidth: 320)
+            .fixedSize()
+            #if WIELD_TEST_HOOKS
+            .coordinateSpace(name: "About content")
+            #endif
             let created = NSWindow(contentViewController: NSHostingController(rootView: view))
             created.title = "About Wield"
             created.styleMask = [.titled, .closable]

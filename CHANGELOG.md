@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lock your Mac, switch users or put it to sleep. Wield warns you when
   echo cancellation is unavailable.
 
+### Fixed
+
+- About Wield now shows its full title and update button, including the
+  available version.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added
