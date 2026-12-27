@@ -872,7 +872,7 @@ def shipped_build(evidence):
                        "com.apple.security.device.audio-input" not in rights, "no microphone", rights or "none")
     markers = [
         "WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio",
-        "--verify-voice-ui", "verify-grounding", "voice_integration", "verify-guide-overlay",
+        "--verify-voice-ui", "--verify-about-window", "verify-grounding", "voice_integration", "verify-guide-overlay",
         "voice-transcript", "VoiceFixture", "VoiceIntegrationProbe",
     ]
     # Swift can encode short literals inline. They are forbidden in the release too,
@@ -892,11 +892,11 @@ def shipped_build(evidence):
     )
 
 
-def voice_ui(evidence, name, checks):
+def headless_ui(evidence, name, checks, flag="--verify-voice-ui"):
     directory = evidence.directory / name
     directory.mkdir()
     run = subprocess.run(
-        [harness.WIELD_BINARY, "--verify-voice-ui", name],
+        [harness.WIELD_BINARY, flag, name],
         env={**os.environ, "WIELD_VERIFY_HEADLESS": "0", "WIELD_VERIFY_DIR": str(directory)},
         capture_output=True, text=True, timeout=20,
     )
@@ -906,14 +906,32 @@ def voice_ui(evidence, name, checks):
     for key, label in checks.items():
         scenario = key if name == "voice_integration" and key.startswith("voice_") else name
         evidence.check(scenario, label, data.get(key) is True, True, data.get(key))
-    evidence.check(name, "fixture transcript absent from logs", "audio-fixture" not in run.stdout + run.stderr,
-                   "absent", "present" if "audio-fixture" in run.stdout + run.stderr else "absent")
+    if name == "about":
+        expected = {f"about-{mode}-{state}.png" for mode in ("light", "dark") for state in ("check", "available")}
+        pictures = {file.name for file in directory.glob("*.png") if file.stat().st_size > 0}
+        evidence.check(name, "both update states rendered in light and dark", pictures == expected,
+                       sorted(expected), sorted(pictures))
+    else:
+        evidence.check(name, "fixture transcript absent from logs", "audio-fixture" not in run.stdout + run.stderr,
+                       "absent", "present" if "audio-fixture" in run.stdout + run.stderr else "absent")
     for picture in sorted(directory.glob("*.png")):
         shutil.move(picture, evidence.picture_path(picture.stem))
 
 
+def about(evidence):
+    checks = {}
+    for mode in ("light", "dark"):
+        for state, title in (("check", "Check for Updates…"), ("available", "Update Available (v0.2.0)…")):
+            key = f"about-{mode}-{state}"
+            checks[key + "-safe"] = f"{key} stays beneath the wallpaper without taking focus"
+            checks[key + "-width"] = f"{key} keeps a nonresizable 320 pt content width"
+            checks[key + "-title"] = f"{key} fits the native About Wield title"
+            checks[key + "-button"] = f"{key} fits {title} at intrinsic size with padding"
+    headless_ui(evidence, "about", checks, "--verify-about-window")
+
+
 def grounding_pixels(evidence):
-    voice_ui(evidence, "grounding_pixels", {
+    headless_ui(evidence, "grounding_pixels", {
         "fallback": "blank AX labels fall through to descriptions and placeholders",
         "masked": "the full field and four point margin are opaque gray in the marked PNG",
         "badge": "the numbered mark has black ink at its scaled target",
@@ -966,7 +984,7 @@ def whole_window(run):
 
 
 def voice_integration(evidence):
-    voice_ui(evidence, "voice_integration", {
+    headless_ui(evidence, "voice_integration", {
         "voice_idle": "Guide starts with no capture or panel",
         "voice_listening": "partial text replaces in place and finish closes capture first",
         "voice_routing": "close the dialog cannot quit the application",
@@ -999,7 +1017,7 @@ def voice_integration(evidence):
 
 
 def voice_overlay(evidence):
-    voice_ui(evidence, "voice_overlay", {
+    headless_ui(evidence, "voice_overlay", {
         "onePause": "pausing once interrupts once despite stray speech",
         "resume": "resume resets the menu and clears old instructions without restarting capture",
         "scrollInside": "scrolling in the voice bar preserves preview marks and pending approval",
@@ -1032,7 +1050,7 @@ def voice_overlay(evidence):
 
 
 def voice_settings(evidence):
-    voice_ui(evidence, "voice_settings", {
+    headless_ui(evidence, "voice_settings", {
         "defaults": "Guide and Hold-to-Talk with no shortcut, playback or wake listener",
         "reserved": "Esc, Point and Ask cannot replace a valid shortcut",
         "conflict": "a rejected registration preserves the prior shortcut",
@@ -1044,6 +1062,7 @@ def voice_settings(evidence):
 
 
 SCENARIOS = [
+    ("about", None, about),
     ("grounding_pixels", None, grounding_pixels),
     ("voice_integration", None, voice_integration),
     ("voice_overlay", None, voice_overlay),

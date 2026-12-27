@@ -6,12 +6,14 @@ if CommandLine.arguments.dropFirst().contains("--mcp") {
 }
 
 #if WIELD_TEST_HOOKS
-if Headless.isOn && CommandLine.arguments.contains("--verify-voice-ui") {
+if Headless.isOn && (CommandLine.arguments.contains("--verify-voice-ui") || CommandLine.arguments.contains("--verify-about-window")) {
     _ = NSApplication.shared
     Task { @MainActor in
         do {
             let observations: [String: Bool]
-            if CommandLine.arguments.contains("voice_integration") {
+            if CommandLine.arguments.contains("--verify-about-window") {
+                observations = try await AboutWindow().probe()
+            } else if CommandLine.arguments.contains("voice_integration") {
                 observations = try await VoiceIntegrationProbe.run()
             } else if CommandLine.arguments.contains("grounding_pixels") {
                 observations = try await GroundingProbe.pixels()
