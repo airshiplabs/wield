@@ -5,6 +5,7 @@ import WieldCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let appState = AppState()
     private let reader = ElementReader()
+    private let voiceBar = VoiceBar()
     private let chatPanel = ChatPanelController()
     private let settingsWindow = SettingsWindowController()
     private lazy var pointMode = PointModeController(reader: reader)
@@ -27,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         installMainMenu()
         installStatusItem()
+        SystemSleepLockObserver.shared.onInterrupt = { [weak self] in self?.voiceBar.stop() }
         appState.onHotKeyChange = { [weak self] in self?.registerHotKeys() }
         registerHotKeys()
         appState.loadShellEnvironment()
@@ -51,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func togglePointMode() {
+        voiceBar.stop()
         guard Permissions.accessibilityGranted || Permissions.screenRecordingGranted else {
             showSettings()
             return
@@ -68,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func askWithoutPointing() {
+        voiceBar.stop()
         pointMode.stop()
         let pointer = Desktop.pointer
         chatPanel.show(
@@ -82,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showSettings() {
+        voiceBar.stop()
         pointMode.stop()
         settingsWindow.show(appState: appState)
     }
@@ -216,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let ask = menu.addItem(withTitle: "Ask Without Pointing", action: #selector(askWithoutPointing), keyEquivalent: "")
         ask.target = self
         askMenuItem = ask
+        voiceBar.install(in: menu, button: item.button)
         menu.addItem(.separator())
         addUpdateItems(to: menu)
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")

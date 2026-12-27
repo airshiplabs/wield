@@ -9,7 +9,7 @@ public struct VoiceSessionState: Sendable, Equatable {
         case idle, listening, routing, guiding, planning, awaitingHardwareApproval, acting, speaking, paused, error
     }
 
-    public struct ApprovalID: Equatable, Sendable {
+    public struct ApprovalID: Hashable, Sendable {
         fileprivate let session: UUID
         fileprivate let sequence: UInt64
     }

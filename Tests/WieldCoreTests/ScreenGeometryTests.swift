@@ -39,3 +39,28 @@ import Testing
         #expect(topLeft == CGPoint(x: 10, y: -500))
     }
 }
+
+extension ScreenGeometryTests {
+    @Test func marksUseGlobalPointsAcrossDisplays() {
+        let mark = CGRect(x: 0.25, y: 0.5, width: 0.25, height: 0.1)
+        let capture = CGRect(x: -800, y: 100, width: 800, height: 600)
+        #expect(ScreenGeometry.annotation(mark, capture: capture, primaryHeight: 900)
+                == CGRect(x: -600, y: 440, width: 200, height: 60))
+        let split = ScreenGeometry.annotation(mark, capture: capture.offsetBy(dx: 500, dy: -600), primaryHeight: 900)
+        #expect(split == CGRect(x: -100, y: 1040, width: 200, height: 60))
+        let left = split.intersection(CGRect(x: -800, y: 900, width: 800, height: 600))
+        let right = split.intersection(CGRect(x: 0, y: 900, width: 800, height: 600))
+        #expect(left.width == 100 && right.width == 100)
+        #expect(left.width * 1 + right.width * 2 == 300)
+    }
+
+    @Test func labelsAvoidBarAndEarlierLabels() {
+        let target = CGRect(x: 100, y: 100, width: 40, height: 40)
+        let size = CGSize(width: 80, height: 24)
+        let visible = CGRect(x: 0, y: 0, width: 300, height: 300)
+        let above = CGRect(x: 80, y: 148, width: 80, height: 24)
+        #expect(ScreenGeometry.labelFrame(size: size, target: target, visible: visible, obstacles: []) == above)
+        #expect(ScreenGeometry.labelFrame(size: size, target: target, visible: visible, obstacles: [above])?.maxY == 92)
+        #expect(ScreenGeometry.labelFrame(size: size, target: target, visible: visible, obstacles: [visible]) == nil)
+    }
+}

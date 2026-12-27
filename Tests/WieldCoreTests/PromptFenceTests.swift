@@ -5,7 +5,7 @@ import Testing
 @Suite struct PromptFenceTests {
     @Test func escapesOpeningAndClosingTagsWithoutChangingOtherText() {
         let names = ["pointed_content", "pointed_window", "pointed_controls", "step_failure",
-                     "conversation", "wield_actions", "place", "ask", "step"]
+                     "conversation", "wield_actions", "wield_annotations", "place", "ask", "step"]
         for name in names {
             for start in ["<", "＜", "﹤"] {
                 let rest = " \u{2060}/\n" + name.uppercased().map(String.init).joined(separator: "\u{00ad}") + "＞"
@@ -51,7 +51,7 @@ import Testing
 extension PromptFenceTests {
     @Test func actFencesAllTagsInEveryScreenSource() {
         for tag in ["pointed_content", "pointed_window", "pointed_controls", "step_failure",
-                    "conversation", "wield_actions", "place", "ask", "step"] {
+                    "conversation", "wield_actions", "wield_annotations", "place", "ask", "step"] {
             for start in ["<", "＜", "﹤"] {
                 let tail = "\u{200B}／\u{2060}" + tag.uppercased() + "\u{FEFF}>"
                 let raw = "<" + start + tail
