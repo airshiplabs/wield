@@ -35,10 +35,17 @@ final class VoiceFixture: SpeechTranscribing {
                                 isSecure: false, takesText: false, frame: CGRect(x: 30, y: 40, width: 500, height: 320),
                                 place: .native)
         let menu = ["Delete", "Quit"].map { ClosedMenuReader.Entry(path: ["File", $0], command: .init(title: $0)) }
-        return VoiceScene(target: target, context: .init(appName: "Editor"), menus: menu, apps: [], titles: [],
+        return VoiceScene(target: target, context: .init(appName: "Editor"), menus: menu, apps: [
+            .init(name: "Atlas", bundleID: "com.example.Atlas", isRunning: false),
+            .init(name: "Compass", bundleID: "com.example.Compass", isRunning: true),
+        ], titles: [],
                           current: { self.current && self.front == pid }) { step, permission in
             guard self.current, permission.permits(step, pid: pid) else { return false }
             self.effects.append(step)
+            switch step {
+            case .openApp, .focusApp: self.front = 777778
+            default: break
+            }
             return true
         }
     }
@@ -105,7 +112,14 @@ enum VoiceIntegrationProbe {
         let move = try outside(.mouseMoved)
         let drag = try outside(.leftMouseDragged)
         let press = try outside(.leftMouseDown)
+        guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+            windowNumber: 0, context: nil, characters: "a", charactersIgnoringModifiers: "a",
+            isARepeat: false, keyCode: 0) else { return results }
+        func passive() -> Bool { [move, press, key].allSatisfy { owner.ignoresInput($0) } }
         results["voice_idle"] = voice.mode == .guide && bar.panel == nil && input.starts == 0 && !SpeechListener.busy
+        let longWord = String(repeating: "界", count: 120) + "終"
+        let ending = VoiceBarView.suffix(longWord, width: 160)
+        results["unbroken"] = ending.hasPrefix("…") && ending.hasSuffix("終") && longWord.hasSuffix(ending.dropFirst())
         let hold = try listener.register(.standard) { owner.start() }
         func talk(_ down: Bool) throws {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(KeyCombo.standard.keyCode), keyDown: down)
@@ -134,7 +148,8 @@ enum VoiceIntegrationProbe {
         let cleared = bar.marks.windows.isEmpty && bar.panel == nil
         input.voiceOver = true
         try await say("Show Export")
-        results["reviewTravel"] = owner.ignoresInput(move) && !owner.ignoresInput(drag) && !owner.ignoresInput(press)
+        results["reviewTravel"] = owner.ignoresInput(move)
+        results["guideInput"] = passive() && bar.session.phase == .guiding
         results["voice_speaking"] = spoke && cleared && input.spoken == 1 && bar.session.phase == .guiding
         voice.mode = .act
         voice.spoken = false
@@ -144,6 +159,9 @@ enum VoiceIntegrationProbe {
         input.reply = "No changes."
         try await say("Check this")
         results["voice_planning"] = bar.preview == nil && input.effects.isEmpty && bar.instruction == "No changes."
+        input.reply = #"<wield_actions>[{"action":"annotate","plan":{"ttl":5,"annotations":[{"kind":"badge","point":[0.2,0.3],"label":"A"}]}}]</wield_actions>"#
+        try await say("Highlight this")
+        results["annotationInput"] = passive() && !bar.marks.windows.isEmpty && input.effects.isEmpty
         try await say("menu delete")
         guard let first = bar.session.pendingApproval else { return results }
         bar.pause()
@@ -169,10 +187,14 @@ enum VoiceIntegrationProbe {
         bar.approve(id, event: down, shown: 1)
         results["voice_awaitingHardwareApproval"] = bar.session.pendingApproval == id && input.effects.isEmpty
             && button.action == nil && !HardwareClickGate.accepts(TestClick(processID: 10))
+        results["approvalInput"] = owner.ignoresInput(move) && !owner.ignoresInput(press)
+            && !owner.ignoresInput(drag) && !owner.ignoresInput(key)
         click(id)
         click(id)
         try await until { !input.effects.isEmpty }
         results["voice_acting"] = input.effects == [.menu(path: ["File", "Delete"], appBundleID: "com.example.Editor")]
+        try await until { bar.session.phase == .idle }
+        results["doneInput"] = passive() && bar.session.phase == .idle && bar.panel != nil
         try await say("left half")
         guard let tile = bar.session.pendingApproval else { return results }
         click(tile)
@@ -231,11 +253,24 @@ enum VoiceIntegrationProbe {
         click(fill)
         let separate = fill != center && bar.session.pendingApproval == center && input.effects.count == 5
         click(center)
-        let interrupts = !owner.ignoresInput(move)
+        let interrupts = [move, press, drag, key].allSatisfy { !owner.ignoresInput($0) }
         if interrupts { owner.physicalInput() }
         results["actingTravel"] = interrupts && bar.panel == nil
         await Task.yield()
         results["nextStep"] = separate && bar.panel == nil && input.effects.count == 5
+        var switched = true
+        for command in ["open Atlas", "focus Compass"] {
+            try await say(command)
+            guard let approval = bar.session.pendingApproval else { return results }
+            click(approval)
+            try await until { bar.panel == nil || bar.session.phase == .error }
+            switched = switched && input.front == 777778 && bar.panel == nil && bar.session.phase == .idle
+            input.front = 777777
+        }
+        results["switchApp"] = switched && input.effects.count == 7 && input.effects.suffix(2) == [
+            .openApp(bundleID: "com.example.Atlas", name: "Atlas"),
+            .focusApp(bundleID: "com.example.Compass", name: "Compass"),
+        ]
         let starts = input.starts
         input.bundleID = "com.apple.mail"
         owner.start()

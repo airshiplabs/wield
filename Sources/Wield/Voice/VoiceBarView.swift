@@ -99,6 +99,14 @@ struct VoiceBarView: View {
             guard fits("…" + candidate) else { break }
             tail = candidate
         }
+        if tail.isEmpty {
+            // An unbroken URL or CJK phrase can itself exceed two lines.
+            for character in line.reversed() {
+                let candidate = String(character) + tail
+                guard fits("…" + candidate) else { break }
+                tail = candidate
+            }
+        }
         return "…" + tail
     }
 

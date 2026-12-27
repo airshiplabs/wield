@@ -69,11 +69,13 @@ final class VoiceControlCoordinator: NSObject {
         super.init()
         watcher.ignores = { [weak self] event in
             guard let self else { return false }
+            // Guide and finished results leave input to the user, even for queued events.
+            if bar.session.phase == .guiding || bar.session.phase == .idle { return true }
             // Pointer travel must reach Finish, Review, approval and Undo. Even a move
             // over Wield interrupts an executing step.
             if event.type == .mouseMoved {
                 switch bar.session.phase {
-                case .listening, .guiding, .awaitingHardwareApproval, .idle: return true
+                case .listening, .awaitingHardwareApproval: return true
                 case .speaking: return bar.session.mode == .guide
                 default: return false
                 }
@@ -254,7 +256,19 @@ final class VoiceControlCoordinator: NSObject {
         partial = ""
     }
 
-    func physicalInput() { bar.stop() }
+    func physicalInput() {
+        if bar.session.phase == .speaking {
+            VoiceSpeaker.shared.stop()
+            complete()
+        } else {
+            bar.stop()
+        }
+    }
+
+    private func complete() {
+        watcher.stop()
+        bar.complete()
+    }
 
     private func watchInput() {
         watcher.start(onInput: { [weak self] _ in self?.physicalInput() },
@@ -275,7 +289,7 @@ final class VoiceControlCoordinator: NSObject {
         let spoken = VoiceSpeaker.spokenText(text, limit: 4096)
         guard !spoken.isEmpty, text.unicodeScalars.count <= 4096 else { bar.fail("Try a shorter request."); return }
         messages.append(ChatMessage(role: .user, text: spoken))
-        watchInput()
+        if bar.session.phase == .guiding { watcher.stop() }
         task = Task { await plan(spoken, local: true) }
     }
 
@@ -323,6 +337,7 @@ final class VoiceControlCoordinator: NSObject {
                 let result = GuideReply(reply)
                 bar.guide(result, index: 1, capture: bounds) { [weak self] in self?.active == true }
                 speak(result.text)
+                if bar.session.phase == .speaking { watchInput() }
                 return
             }
             let scope = scene.context.actions
@@ -332,7 +347,7 @@ final class VoiceControlCoordinator: NSObject {
             guard let step = plan.steps.first else {
                 bar.progress(hint.text.isEmpty ? "Done" : hint.text, index: max(1, loop.stepsTaken))
                 speak(hint.text)
-                if bar.session.phase != .speaking { bar.complete() }
+                if bar.session.phase != .speaking { complete() }
                 return
             }
             // App changes require the user's exact installed/running app request.
@@ -379,6 +394,7 @@ final class VoiceControlCoordinator: NSObject {
         if case let .annotate(plan) = step, verdict == .run, let panel = bar.panel {
             bar.progress("See the highlighted area.", index: loop.stepsTaken + 1)
             bar.marks.show(plan, capture: bounds, bar: panel, preview: false) { [weak self] in self?.active == true }
+            complete()
             return
         }
         guard case let .ask(reason, nil) = verdict else { bar.fail("Cannot act on this target."); return }
@@ -428,6 +444,14 @@ final class VoiceControlCoordinator: NSObject {
             permit.revoke()
             guard !Task.isCancelled else { return }
             permission = nil
+            // Successful activation can change the foreground PID before the notification.
+            // Never carry a request or its authorization into another application.
+            if success == true {
+                switch item.step {
+                case .openApp, .focusApp: bar.stop(); return
+                default: break
+                }
+            }
             guard success == true, active else { bar.fail("The target changed or the step failed."); return }
             loop.batchEnded(finishesTask: item.finishes, failure: nil, lookBlocker: nil)
             if loop.phase == .looking {
@@ -445,14 +469,15 @@ final class VoiceControlCoordinator: NSObject {
                     return .init(app: target.appName, change: "Restore window", effect: .undo, expires: .now + .seconds(30))
                 }
             }
-            if active { bar.complete() }
+            if active { complete() }
         }
     }
 
     private func undo() {
         guard active, bar.session.phase == .idle, bar.undoPreview != nil, let observed, pending == nil else { return }
         bar.beginUndo()
-        guard bar.session.phase == .planning else { return }
+        watchInput()
+        guard active, bar.session.phase == .planning else { return }
         loop = TaskLoop(origin: .voiceWholeScreen)
         task = Task { await preview(.windowLayout(.restore), scene: observed, finishes: true) }
     }

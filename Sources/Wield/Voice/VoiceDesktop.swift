@@ -48,7 +48,9 @@ final class VoiceDesktop {
         for _ in 0..<4 {
             guard !Task.isCancelled, version == requested,
                   let page = await menus.scan(pid: pid, menuVersion: requested) else { break }
-            if page.complete { return page.truncated ? [] : page.entries }
+            // Even a capped scan contains usable paths. Dispatch resolves each
+            // component again and requires one enabled match in the live menu.
+            if page.complete { return page.entries }
         }
         return []
     }
