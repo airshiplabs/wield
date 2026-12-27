@@ -870,18 +870,25 @@ def shipped_build(evidence):
         rights = harness.run("codesign", "-d", "--entitlements", "-", "--xml", path).stdout
         evidence.check(name, (helper or "Sparkle.framework") + " signed without Wield's microphone entitlement",
                        "com.apple.security.device.audio-input" not in rights, "no microphone", rights or "none")
-    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio", "--verify-voice-ui", "verify-grounding", "voice_integration", "verify-guide-overlay", "voice-press"]
+    markers = [
+        "WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio",
+        "--verify-voice-ui", "verify-grounding", "voice_integration", "verify-guide-overlay",
+        "voice-transcript", "VoiceFixture", "VoiceIntegrationProbe",
+    ]
+    # Swift can encode short literals inline. They are forbidden in the release too,
+    # but only the longer command and type names reliably appear in strings output.
+    excluded = markers + ["voice-press", "voice-release", "voice-state", "voice-lock"]
 
-    def hook_strings(path):
+    def hook_strings(path, names):
         strings = harness.run("strings", "-a", path).stdout
-        return [marker for marker in markers if marker in strings]
+        return [marker for marker in names if marker in strings]
 
     evidence.check(
         name, "the hooked binary contains the hook strings, so the next check can fail",
-        hook_strings(harness.WIELD_BINARY) == markers, markers, hook_strings(harness.WIELD_BINARY),
+        hook_strings(harness.WIELD_BINARY, markers) == markers, markers, hook_strings(harness.WIELD_BINARY, markers),
     )
     evidence.check(
-        name, "the shipped binary contains no test hooks", hook_strings(binary) == [], [], hook_strings(binary),
+        name, "the shipped binary contains no test hooks", hook_strings(binary, excluded) == [], [], hook_strings(binary, excluded),
     )
 
 
