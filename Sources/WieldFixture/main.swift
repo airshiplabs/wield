@@ -105,6 +105,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let password = PasswordField()
     private let changing = ChangingField(string: "Visible before switching")
     private let secureSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+    private var buttonPresses = 0
+
     private var menuPressed = false
 
     @objc private func markFixture() {
@@ -231,6 +233,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func resizeWindow() {
+        buttonPresses += 1
         window.setContentSize(CGSize(width: Self.contentSize.width + 20, height: Self.contentSize.height))
         writeFrames()
     }
@@ -241,6 +244,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let frames: [String: Any] = [
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "active": NSApp.isActive,
+            "buttonPresses": buttonPresses,
             "menuPressed": menuPressed,
             "timesResignedActive": timesResignedActive,
             "window": json(topLeft(window.frame)),

@@ -16,11 +16,13 @@ struct WindowScan: Sendable {
     /// Global top-left points. Controls are normalized relative to bounds.
     let secureRects: [CGRect]
     fileprivate let window: AXElementBox
+    fileprivate let focus: AXElementBox?
+    var hasFocus: Bool { focus != nil }
 
     fileprivate func matches(_ other: WindowScan) -> Bool {
         pid == other.pid && bundleID == other.bundleID && appName == other.appName &&
             bounds == other.bounds && secureRects == other.secureRects && controls == other.controls &&
-            CFEqual(window.element, other.window.element)
+            focus?.element == other.focus?.element && CFEqual(window.element, other.window.element)
     }
 }
 
@@ -50,7 +52,11 @@ extension ElementReader {
     }
 
     func stillCurrent(_ scan: WindowScan) async -> Bool {
-        await onQueue { self.scanWindow()?.matches(scan) == true }
+        await onQueue { self.matchesOnQueue(scan) }
+    }
+
+    func matchesOnQueue(_ scan: WindowScan) -> Bool {
+        scanWindow()?.matches(scan) == true
     }
 
     static func windowLabel(_ read: (String) -> String?) -> String? {
@@ -65,6 +71,16 @@ extension ElementReader {
     private func scanWindow() -> WindowScan? {
         guard let pid = focusedAppPID(), let (window, app, bounds) = activeWindow(pid: pid),
               let id = app.bundleIdentifier, let name = app.localizedName else { return nil }
+        let root = AXUIElementCreateApplication(pid)
+        let focus: AXElementBox?
+        switch read(root, kAXFocusedUIElementAttribute) {
+        case .failed: return nil
+        case .none: focus = nil
+        case .value:
+            guard let element = element(root, kAXFocusedUIElementAttribute),
+                  allowedApp(for: element, pid: pid) != nil, canReadText(element) else { return nil }
+            focus = AXElementBox(element: element)
+        }
         let deadline = ContinuousClock.now + .milliseconds(150)
         var pending = [window]
         var controls: [WindowScan.Control] = []
@@ -109,6 +125,21 @@ extension ElementReader {
         }
         guard ContinuousClock.now < deadline else { return nil }
         return WindowScan(pid: pid, bundleID: id, appName: name, bounds: bounds, controls: controls,
-                          truncated: truncated, secureRects: masks, window: AXElementBox(element: window))
+                          truncated: truncated, secureRects: masks, window: AXElementBox(element: window), focus: focus)
+    }
+}
+
+extension ElementReader {
+    /// A scroll must still hit the same app and window, outside every secure field.
+    func canScroll(_ point: CGPoint, in scan: WindowScan) async -> Bool {
+        await onQueue {
+            guard scan.bounds.contains(point), !scan.secureRects.contains(where: { $0.contains(point) }),
+                  self.scanWindow()?.matches(scan) == true else { return false }
+            var hit: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+                  let hit, self.allowedApp(for: hit, pid: scan.pid) != nil, self.canReadText(hit),
+                  self.element(hit, kAXWindowAttribute) == scan.window.element else { return false }
+            return true
+        }
     }
 }

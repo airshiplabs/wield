@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import WieldCore
 
 struct KeyCombo: Codable, Equatable, Sendable {
     var keyCode: UInt32
@@ -73,6 +74,19 @@ final class HotKeyCenter {
     private var bindings: [UInt32: Binding] = [:]
     private var held: [UInt32: Task<Void, Never>] = [:]
     private var references: [UInt32: EventHotKeyRef] = [:]
+    var heldChords: Set<KeyChord> {
+        Set(bindings.values.compactMap { binding in
+            let combo = binding.combo
+            guard let code = UInt16(exactly: combo.keyCode) else { return nil }
+            var modifiers = Set<ActionKey.Modifier>()
+            if combo.carbonModifiers & UInt32(controlKey) != 0 { modifiers.insert(.control) }
+            if combo.carbonModifiers & UInt32(optionKey) != 0 { modifiers.insert(.option) }
+            if combo.carbonModifiers & UInt32(shiftKey) != 0 { modifiers.insert(.shift) }
+            if combo.carbonModifiers & UInt32(cmdKey) != 0 { modifiers.insert(.command) }
+            return KeyChord(keyCode: code, modifiers: modifiers)
+        })
+    }
+
     private var nextID: UInt32 = 1
     private var handlerInstalled = false
 

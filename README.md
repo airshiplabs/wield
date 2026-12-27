@@ -62,6 +62,32 @@ Screen Recording, because it has no text.
 4. Click to pick the element, or drag to pick a rectangle.
 5. Type your question and press Return. Esc closes the panel.
 
+## Voice control
+
+Choose **Settings › Voice** to allow Microphone and Speech Recognition and
+record a shortcut. Hold it to speak and release to finish, or choose Toggle
+and press twice. You can also use **Voice › Start Voice** in the menu bar.
+The voice bar and menu icon show when the microphone is on. Wake word
+listening is disabled.
+
+- **Guide** starts by default. It shows instructions and marks on the active
+  window. You make the changes. Turn on spoken replies to hear instructions
+  when VoiceOver is off.
+- **Act with preview** can tile a window, restore its layout, choose a menu
+  item, switch apps, scroll or press a supported key. Try “left half” or
+  “menu Save”. Read each preview and physically click Approve for that step.
+  Speech and keyboard shortcuts cannot approve. Changing apps ends the
+  request. Start a new one in the destination app.
+- Press Esc to stop. While listening, say “stop” or “cancel”. Starting a
+  new recording cancels the current preview. Pause also drops approval.
+
+Voice needs Accessibility. Speech recognition runs on your Mac. Local
+commands use the active app. For model requests, Wield sends the transcript
+and active window context to your selected connection. This can include
+a screenshot and text read from it. Screen Recording is required for
+those requests. Wield masks detected secure fields and refuses sensitive
+apps. Check the window for other private information before speaking.
+
 ## Connections
 
 A connection is where your question goes. Add them in Settings.

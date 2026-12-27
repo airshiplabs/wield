@@ -81,7 +81,10 @@ public struct TaskLoop: Sendable, Equatable {
     public var keysHidden = false
 
     /// Starts acting, or paused when the user's input came while the first reply streamed.
-    public init(heldInput: Pause? = nil, allowedApps: Set<String> = []) {
+    public let origin: TaskOrigin
+
+    public init(heldInput: Pause? = nil, allowedApps: Set<String> = [], origin: TaskOrigin = .pointed) {
+        self.origin = origin
         self.allowedApps = allowedApps
         if let heldInput { phase = .paused(heldInput) }
     }
@@ -151,7 +154,7 @@ public struct TaskLoop: Sendable, Equatable {
     /// any step at a target of no known kind, such as a slider or a stepper, can change one.
     static func changesNoFormValue(_ step: ActionStep, target: StepTarget?) -> Bool {
         switch step {
-        case .look, .scroll:
+        case .openApp, .focusApp, .annotate, .windowLayout, .look, .scroll:
             return true
         case let .key(key, modifiers):
             return key == .tab && modifiers.isSubset(of: [.shift])
@@ -161,7 +164,7 @@ public struct TaskLoop: Sendable, Equatable {
             return true
         case .click, .press:
             return target?.kind == .button || target?.kind == .link
-        case .replace, .type, .typeAt:
+        case .menu, .replace, .type, .typeAt:
             return false
         }
     }
@@ -214,13 +217,14 @@ public struct TaskLoop: Sendable, Equatable {
         var result = StepRisk.verdict(
             for: step, target: target, ownPID: ownPID, markedByModel: markedByModel,
             formChangedThisTask: formChangedThisTask, heldShortcuts: heldShortcuts, pointedPID: pointedPID,
-            approvedWebFields: approvedWebFields, approvedPages: approvedPages
+            approvedWebFields: approvedWebFields, approvedPages: approvedPages, origin: origin
         )
         if case .refuse = result {
             session = nil
             return result
         }
         if let id = Self.missingControl(step, in: scope) { return rejectControl(id) }
+        if case .annotate = step, result == .run { return .run }
         if step == .look, result == .run { return .run }
         if result == .run {
             let allowed = target?.bundleIdentifier.map { !$0.isEmpty && allowedApps.contains($0) } == true
@@ -296,7 +300,7 @@ public struct TaskLoop: Sendable, Equatable {
     public mutating func receive(_ reply: String, scope: ActionScope, picture: ScreenPicture?) throws -> ActionPlan? {
         guard phase == .thinking else { return nil }
         do {
-            let plan = try ActionReply.plan(in: reply, scope: scope, picture: picture)
+            let plan = try ActionReply.plan(in: reply, scope: scope, picture: picture, origin: origin)
             planArrived(plan, scope: scope)
             return phase == .asking ? nil : plan
         } catch ActionReplyError.unknownControl(let id) {

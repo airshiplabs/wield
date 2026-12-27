@@ -88,6 +88,10 @@ enum GroundingProbe {
             }
             if page.complete { break }
         }
+        let command = "menu fixture marker"
+        let scene = await VoiceDesktop(reader).scene(for: command, picture: false)
+        result["voiceMenu"] = scene?.local(command) == .menu(path: ["Tools", "Fixture Marker"],
+                                                            appBundleID: "com.airshiplabs.wield.fixture")
         let layout = WindowLayoutExecutor(reader: reader)
         let tiled = await layout.apply(.leftHalf, pid: pid)
         result["tile"] = tiled

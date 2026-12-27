@@ -82,7 +82,15 @@ public enum ActionScope: Sendable, Equatable {
     }
 }
 
+public typealias WindowLayoutIntent = RuleRouter.Layout
+public enum TaskOrigin: Sendable { case pointed, voiceWholeScreen }
+
 public enum ActionStep: Sendable, Equatable {
+    case openApp(bundleID: String, name: String)
+    case focusApp(bundleID: String, name: String)
+    case menu(path: [String], appBundleID: String)
+    case windowLayout(WindowLayoutIntent)
+    case annotate(AnnotationPlan)
     case replace(text: String)
     case press(control: Int)
     case type(text: String, control: Int?)
@@ -178,7 +186,7 @@ public extension ActionStep {
     var enteredText: String? {
         switch self {
         case let .replace(text), let .type(text, _), let .typeAt(text, _): text
-        case .press, .click, .look, .key, .scroll: nil
+        case .openApp, .focusApp, .menu, .windowLayout, .annotate, .press, .click, .look, .key, .scroll: nil
         }
     }
 
@@ -186,6 +194,11 @@ public extension ActionStep {
     /// `target` is what Wield read at a coordinate step's point, once it has read it.
     func wording(controls: [PointControl], appName: String, replacing: String?, target: StepTarget? = nil) -> String {
         switch self {
+        case let .openApp(id, name): return "Open \(name) (\(id))."
+        case let .focusApp(id, name): return "Switch to \(name) (\(id))."
+        case let .menu(path, _): return "Choose " + path.joined(separator: " › ") + "."
+        case let .windowLayout(layout): return "Window layout: " + layout.rawValue + "."
+        case .annotate: return "Show marks."
         case let .replace(text):
             let start = TextFlattening.snippet(replacing ?? "", limit: PointControl.labelLimit)
             return text.isEmpty ? "Delete \"\(start)\" in \(TextFlattening.appName(appName))." : "Replace \"\(start)\" in \(TextFlattening.appName(appName)) with:"
@@ -256,9 +269,12 @@ public enum ActionReply {
     /// The steps the reply proposes, checked against what Wield can act on. A reply with no
     /// list, or an empty list, finishes the task with no steps. `picture` is the screenshot the
     /// request carried, which a coordinate step's pixels refer to.
-    public static func plan(in reply: String, scope: ActionScope?, picture: ScreenPicture?) throws -> ActionPlan {
+    public static func plan(in reply: String, scope: ActionScope?, picture: ScreenPicture?, origin: TaskOrigin = .pointed) throws -> ActionPlan {
         guard let body = try blockBody(in: reply) else { return finished }
         var entries = try decode(body)
+        if origin == .voiceWholeScreen {
+            return try voicePlan(entries, picture: picture)
+        }
         guard !entries.isEmpty else { return finished }
         // A final done finishes the task, so a lone done parses under every scope.
         if let last = entries.indices.last, let index = entries.firstIndex(where: { $0["action"] as? String == "look" }),
@@ -962,7 +978,67 @@ private extension ActionStep {
     var writesText: Bool {
         switch self {
         case .replace, .type: true
-        case .press, .click, .typeAt, .key, .scroll, .look: false
+        case .openApp, .focusApp, .menu, .windowLayout, .annotate, .press, .click, .typeAt, .key, .scroll, .look: false
         }
+    }
+}
+
+extension ActionReply {
+    /// A voice turn proposes one effect on this capture. A second effect requires a new turn.
+    private static func voicePlan(_ entries: [[String: Any]], picture: ScreenPicture?) throws -> ActionPlan {
+        guard !entries.isEmpty else { return finished }
+        let invalid = ActionReplyError.malformed("Invalid voice action")
+        guard entries.count <= 2, let entry = entries.first, let name = entry["action"] as? String,
+              entries.count == 1 || (entries.last as? [String: String]) == ["action": "done"] else { throw invalid }
+        func check(_ fields: Set<String>) throws {
+            guard Set(entry.keys).isSubset(of: fields.union(["action", "consequential"])) else { throw invalid }
+        }
+        let marked = try isMarked(entry, step: 1)
+        let step: ActionStep
+        switch name {
+        case "done":
+            guard entries.count == 1, entry.count == 1 else { throw invalid }
+            return finished
+        case "openApp", "focusApp":
+            try check(["bundleID", "name"])
+            guard let id = entry["bundleID"] as? String, let app = entry["name"] as? String,
+                  validName(app), validID(id), !SensitiveApps.contains(bundleIdentifier: id, name: app) else { throw invalid }
+            step = name == "openApp" ? .openApp(bundleID: id, name: app) : .focusApp(bundleID: id, name: app)
+        case "menu":
+            try check(["path", "appBundleID"])
+            guard let path = entry["path"] as? [String], (2...16).contains(path.count), path.allSatisfy(validName),
+                  let id = entry["appBundleID"] as? String, validID(id),
+                  !SensitiveApps.contains(bundleIdentifier: id, name: "") else { throw invalid }
+            step = .menu(path: path, appBundleID: id)
+        case "windowLayout":
+            try check(["layout"])
+            guard let value = entry["layout"] as? String, let layout = WindowLayoutIntent(rawValue: value) else { throw invalid }
+            step = .windowLayout(layout)
+        case "annotate":
+            try check(["plan"])
+            guard let plan = entry["plan"] as? [String: Any],
+                  let data = try? JSONSerialization.data(withJSONObject: plan),
+                  let marks = AnnotationPlan.parse(String(decoding: data, as: UTF8.self)) else { throw invalid }
+            step = .annotate(marks)
+        case "hotkey", "key":
+            try check(["key", "modifiers"])
+            guard picture?.coverage == .window else { throw ActionReplyError.noPicture }
+            step = try key(of: entry, step: 1)
+        case "scroll":
+            try check(["direction", "amount", "x", "y"])
+            guard picture?.coverage == .window else { throw ActionReplyError.noPicture }
+            step = try scroll(of: entry, step: 1, in: picture)
+        default: throw ActionReplyError.unknownAction(name)
+        }
+        return ActionPlan(steps: [step], markedByModel: marked ? [0] : [], finishesTask: entries.count == 2)
+    }
+
+    static func validName(_ value: String) -> Bool {
+        (1...256).contains(value.utf8.count) && !value.allSatisfy(\.isWhitespace) &&
+            value.unicodeScalars.allSatisfy { ![.control, .format, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) }
+    }
+
+    static func validID(_ id: String) -> Bool {
+        (1...255).contains(id.utf8.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }
     }
 }

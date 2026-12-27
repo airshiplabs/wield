@@ -33,11 +33,12 @@ public struct OpenAICompatibleConnection: Connection {
             : PromptComposer.systemPrompt(for: request.context, image: image, allowsActions: request.allowsActions)
         var messages: [[String: Any]] = [["role": "system", "content": system]]
         // A new Act screenshot belongs to the latest observation. Ask retains the original image.
-        let imageIndex = request.allowsActions
+        let imageIndex = request.allowsActions || request.isGuide
             ? request.messages.lastIndex { $0.role == .user }
             : request.messages.firstIndex { $0.role == .user }
         for (index, message) in request.messages.enumerated() {
-            let text = request.isGuide ? PromptComposer.escapeTags(message.text) : message.text
+            let voice = request.isGuide || (request.allowsActions && request.context?.picture?.coverage == .window)
+            let text = voice ? PromptComposer.escapeTags(message.text) : message.text
             if let imagePNG, index == imageIndex {
                 let dataURL = "data:image/png;base64," + imagePNG.base64EncodedString()
                 messages.append([

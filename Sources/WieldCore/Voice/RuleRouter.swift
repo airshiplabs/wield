@@ -48,7 +48,7 @@ public struct RuleRouter: Sendable {
     }
 
     public enum Control: String, Sendable { case stop, cancel, pause, resume, undo }
-    public enum Layout: Sendable { case leftHalf, rightHalf, topHalf, bottomHalf, fill, center, maximize, restore }
+    public enum Layout: String, Sendable, CaseIterable { case leftHalf, rightHalf, topHalf, bottomHalf, fill, center, maximize, restore }
     public enum Intent: Sendable, Equatable {
         case control(Control)
         case layout(Layout)

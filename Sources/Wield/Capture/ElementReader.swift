@@ -888,7 +888,7 @@ extension ElementReader {
         let node: AXUIElement
         var scanned: StepTarget?
         switch step {
-        case .look: return nil
+        case .openApp, .focusApp, .menu, .windowLayout, .annotate, .look: return nil
         case .replace:
             guard let edit = capture.edit else { return nil }
             node = edit.element.element
@@ -1062,6 +1062,7 @@ extension ElementReader {
 
         do {
             switch step {
+            case .openApp, .focusApp, .menu, .windowLayout, .annotate: return stopped
             case .press, .type, .replace:
                 return await applyAX(step, to: judged, in: capture)
             case .look:

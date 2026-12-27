@@ -49,3 +49,19 @@ enum Desktop {
         NSApp.activate(ignoringOtherApps: true)
     }
 }
+
+extension Desktop {
+    static func switchApplication(url: URL, bundleID: String, launch: Bool) async -> Bool {
+        guard allowsLiveInput, !Task.isCancelled else { return false }
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        if !launch {
+            guard apps.count == 1, let app = apps.first, app.bundleURL == url else { return false }
+            return app.activate(options: [])
+        }
+        guard apps.isEmpty else { return false }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        let app = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        return app?.bundleIdentifier == bundleID
+    }
+}

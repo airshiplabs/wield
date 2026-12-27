@@ -143,7 +143,10 @@ final class AppState {
 final class VoicePreferences {
     private let defaults: UserDefaults
     var activation: VoiceActivationMode {
-        didSet { defaults.set(activation.rawValue, forKey: "VoiceActivation") }
+        didSet {
+            defaults.set(activation.rawValue, forKey: "VoiceActivation")
+            onShortcutChange?()
+        }
     }
     var mode: VoiceControlMode {
         didSet { defaults.set(mode == .act, forKey: "VoiceActPreview") }
@@ -158,7 +161,8 @@ final class VoicePreferences {
         didSet { defaults.set(voiceID, forKey: "VoiceID") }
     }
     private(set) var shortcut: KeyCombo?
-    private(set) var error: String?
+    @ObservationIgnored var onShortcutChange: (() -> Void)?
+    var error: String?
 
     init(defaults: UserDefaults = Profile.defaults) {
         self.defaults = defaults
@@ -192,6 +196,7 @@ final class VoicePreferences {
             catch { self.error = error.localizedDescription; return }
         }
         shortcut = candidate
+        onShortcutChange?()
         defaults.set(candidate.flatMap { try? JSONEncoder().encode($0) }, forKey: "VoiceShortcut")
     }
 }

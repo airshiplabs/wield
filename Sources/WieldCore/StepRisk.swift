@@ -260,7 +260,7 @@ public enum StepRisk {
     static func verdict(
         for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, formChangedThisTask: Bool,
         heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [WebField],
-        approvedPages: Set<String>
+        approvedPages: Set<String>, origin: TaskOrigin = .pointed
     ) -> Verdict {
         if step.enteredText != nil, target?.isSecure == true {
             return .refuse(reason: "Wield does not type into password fields.", check: "secure-field")
@@ -268,10 +268,40 @@ public enum StepRisk {
         if let target, SensitiveApps.contains(target) {
             return .refuse(reason: "Wield cannot act in a sensitive app.", check: "sensitive-app")
         }
-        if case .look = step { return .run }
+        if case .look = step, origin == .pointed { return .run }
         if target?.appPID == ownPID { return .refuse(reason: "\(OwnWindows.refusal).", check: "own-window") }
         if case let .key(key, modifiers) = step, heldShortcuts.contains(KeyChord(keyCode: key.keyCode, modifiers: modifiers)) {
             return .refuse(reason: "That key is a Wield shortcut, so Wield did not press it.", check: "wield-hotkey")
+        }
+        if origin == .voiceWholeScreen {
+            let refused = Verdict.refuse(reason: "Get a new view of the window before acting.", check: "voice-target")
+            if let target, target.appPID != pointedPID {
+                let reason = notShownAsk(for: step, target: target, pointedPID: pointedPID)?.reason ?? notShownReason
+                return .refuse(reason: reason + " Start a new voice request.", check: "voice-app-changed")
+            }
+            guard let target, !target.isSecure, target.appPID > 0,
+                  target.place != .unread, let id = target.bundleIdentifier, ActionReply.validID(id),
+                  ActionReply.validName(target.appName) else { return refused }
+            switch step {
+            case .annotate: return .run
+            case let .openApp(bundle, name), let .focusApp(bundle, name):
+                guard ActionReply.validID(bundle), ActionReply.validName(name),
+                      !SensitiveApps.contains(bundleIdentifier: bundle, name: name) else { return refused }
+                return .ask(reason: "Changing apps requires a fresh view. " + onlyThisStep)
+            case let .menu(path, bundle):
+                guard id == bundle, (2...16).contains(path.count), path.allSatisfy(ActionReply.validName) else { return refused }
+                if path.contains(where: { MenuCommand(title: $0).requiresHardwareApproval }) {
+                    return .ask(reason: "This menu command may be destructive. " + onlyThisStep)
+                }
+            case .windowLayout, .scroll, .key: break
+            default: return refused
+            }
+            return .ask(reason: onlyThisStep)
+        }
+        switch step {
+        case .openApp, .focusApp, .windowLayout, .menu, .annotate:
+            return .refuse(reason: "This step requires a voice preview.", check: "voice-only")
+        default: break
         }
         if case let .typeAt(_, point) = step, let refusal = typeAtRefusal(at: point, target: target) { return refusal }
         let place = placeAsk(for: step, target: target, approvedWebFields: approvedWebFields, approvedPages: approvedPages)
@@ -322,7 +352,7 @@ public enum StepRisk {
             return Ask(reason: "It deletes the text.")
         case .click, .press:
             return pointerAsk(for: step, target: target, formChangedThisTask: formChangedThisTask)
-        case .key, .replace, .type, .scroll, .look:
+        case .openApp, .focusApp, .menu, .windowLayout, .annotate, .key, .replace, .type, .scroll, .look:
             return nil
         }
     }
@@ -339,7 +369,7 @@ public enum StepRisk {
             return "Wield cannot tell what has the keyboard\(app)."
         case .type(_, _?):
             return "Wield cannot read that control\(app)."
-        case .replace, .look:
+        case .openApp, .focusApp, .menu, .windowLayout, .annotate, .replace, .look:
             return "Wield cannot read the field\(app)."
         }
     }
@@ -359,7 +389,7 @@ public enum StepRisk {
         guard let target, target.place != .unread else { return Ask(reason: unreadReason(for: step, target: target)) }
         guard case let .web(page) = target.place else { return nil }
         switch step {
-        case .look: return nil
+        case .openApp, .focusApp, .menu, .windowLayout, .annotate, .look: return nil
         case .click, .press, .scroll, .key: return pageAsk(page: page, approvedPages: approvedPages)
         case let .replace(text), let .type(text, _), let .typeAt(text, _): return fieldAsk(text: text, target: target, approvedWebFields: approvedWebFields)
         }
@@ -420,7 +450,7 @@ public enum StepRisk {
     private static func notShownAsk(for step: ActionStep, target: StepTarget?, pointedPID: Int32?) -> Ask? {
         guard let target, target.appPID != pointedPID else { return nil }
         switch step {
-        case .look:
+        case .openApp, .focusApp, .menu, .windowLayout, .annotate, .look:
             return nil
         case .key:
             return Ask(reason: "\(target.shownAppName) has the keyboard, and it is not the app you pointed at. \(notShownReason)")

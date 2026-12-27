@@ -11,7 +11,9 @@ if Headless.isOn && CommandLine.arguments.contains("--verify-voice-ui") {
     Task { @MainActor in
         do {
             let observations: [String: Bool]
-            if CommandLine.arguments.contains("grounding_pixels") {
+            if CommandLine.arguments.contains("voice_integration") {
+                observations = try await VoiceIntegrationProbe.run()
+            } else if CommandLine.arguments.contains("grounding_pixels") {
                 observations = try await GroundingProbe.pixels()
             } else {
                 observations = try await VoiceUIProbe.run(settings: CommandLine.arguments.contains("voice_settings"))

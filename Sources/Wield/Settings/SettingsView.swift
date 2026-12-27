@@ -269,7 +269,7 @@ struct VoiceSettings: View {
                     Text("Act with preview").tag(VoiceControlMode.act)
                 }
                 Text(preferences.mode == .guide ? "Just show me. You control the app." : "Click to approve each change.")
-                Text("These preferences don’t start voice control. Global voice shortcuts and wake word listening are unavailable in this version.")
+                Text("Use the Voice menu or your shortcut. Each change needs a physical click. Wake word listening is unavailable.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Speech") {
