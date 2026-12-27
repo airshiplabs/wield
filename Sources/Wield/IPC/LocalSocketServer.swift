@@ -43,6 +43,12 @@ struct LocalLines {
 enum LocalSocketServer {
     enum Failure: Error { case directory, address, occupied, unavailable, permissions }
 
+    static func connected(_ fd: Int32) -> Bool {
+        // Darwin reports a stream hangup with read interest. Queued input alone is valid.
+        var connection = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        return poll(&connection, 1, 0) >= 0 && (connection.revents & Int16(POLLHUP | POLLERR | POLLNVAL)) == 0
+    }
+
     static func privateDirectory(_ path: String) throws {
         var info = stat()
         guard (mkdir(path, 0o700) == 0 || errno == EEXIST),

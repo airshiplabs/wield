@@ -1135,6 +1135,14 @@ extension ElementReader {
         await onQueue { self.current(view) }
     }
 
+    func sameWindow(_ previous: MCPWindow, _ fresh: MCPWindow) async -> Bool {
+        await onQueue {
+            previous.capture.pid == fresh.capture.pid && previous.bundle == fresh.bundle
+                && !previous.capture.app.isTerminated && previous.bounds == fresh.bounds
+                && CFEqual(previous.window.element, fresh.window.element)
+        }
+    }
+
     func mcpWindow(pid: pid_t, bundle: String, title: String?, limit: Int) async -> MCPWindow? {
         await onQueue {
             guard let window = self.frontWindow(pid: pid),
@@ -1174,7 +1182,14 @@ extension ElementReader {
         return (value as? NSNumber)?.stringValue ?? value as? String
     }
 
-    enum Mutation: Sendable { case click, select(String), type(String, replace: Bool) }
+    enum Mutation: Sendable {
+        case click, select(String), type(String, replace: Bool, submit: Bool)
+
+        var submits: Bool {
+            if case let .type(_, _, submit) = self { return submit }
+            return false
+        }
+    }
 
     func mutate(_ mutation: Mutation, step: ActionStep, target: ActTarget, view: MCPWindow,
                 authorized: @escaping @Sendable () -> Bool) async -> Bool {
@@ -1183,13 +1198,15 @@ extension ElementReader {
             await onQueue {
                 let node = target.element.element
                 let stopped = {
-                    cancelled.withLock { $0 } || !self.matchesWindow(target, view) || !authorized()
-                        || !self.canReadText(node) || cancelled.withLock { $0 }
+                    guard !cancelled.withLock({ $0 }), self.matchesWindow(target, view) else { return true }
+                    if mutation.submits,
+                       !self.unchanged(target, step: .key(.return, modifiers: []), in: view.capture) { return true }
+                    return !authorized() || !self.canReadText(node) || cancelled.withLock { $0 }
                 }
                 guard !stopped(), self.unchanged(target, step: step, in: view.capture),
                       self.copy(node, kAXEnabledAttribute) as? Bool == true else { return false }
                 switch mutation {
-                case let .type(text, replace):
+                case let .type(text, replace, _):
                     guard target.description.takesText else { return false }
                     var edit: EditTarget?
                     if replace {
@@ -1205,15 +1222,17 @@ extension ElementReader {
                 case .click:
                     guard let kind = target.description.kind, kind != .popUpButton, kind != .menuButton,
                           !kind.takesText else { return false }
-                    let before = self.state(node)
+                    let toggle = kind == .checkBox || kind == .radioButton
+                    let before = toggle ? self.state(node) : nil
                     guard !stopped(), self.canReadText(node),
-                          AXUIElementPerformAction(node, kAXPressAction as CFString) == .success,
-                          self.canReadText(node) else { return false }
-                    // Never retry an unconfirmed press. A label, state or
-                    // control-list change provides observable evidence.
-                    if before != self.state(node) { return true }
-                    let scan = self.scanControls(from: view.window.element, app: view.capture.app, limit: 250)
-                    return !scan.cut && scan.controls != view.controls
+                          AXUIElementPerformAction(node, kAXPressAction as CFString) == .success else { return false }
+                    // A button can resize or dismiss its window. AXPress confirms dispatch.
+                    // Only toggles expose a state to compare. Never retry an uncertain press.
+                    guard self.current(view) else { return true }
+                    guard self.canReadText(node) else { return false }
+                    guard toggle else { return true }
+                    guard let before, let after = self.state(node) else { return false }
+                    return before != after
                 }
             }
         } onCancel: {

@@ -102,10 +102,46 @@ def dropped(path, data):
         conn.connect(str(path))
         try:
             conn.sendall(data)
-            conn.shutdown(socket.SHUT_WR)
             return not conn.recv(1)
         except (BrokenPipeError, ConnectionResetError):
             return True
+
+
+def check_grants(e, env, frames, directory, click, button, field):
+    with Client(env) as first, Client(env) as second:
+        first.initialize()
+        second.initialize()
+        original = first.look()
+        denied = first.tool("batch", steps=[click])
+        check(e, "look grants no writes", denied["isError"] and "Session approval required"
+              in denied["content"][0]["text"] and not harness.read_json(frames)["details"])
+        (directory / "allow-session").touch()
+        check(e, "explicit fixture approval", not first.tool("batch", steps=[click], look_after=True)["isError"]
+              and harness.read_json(frames)["details"])
+        first.look()
+        check(e, "same window retains approval", not first.tool("batch", steps=[click])["isError"]
+              and not harness.read_json(frames)["details"])
+
+        second.look()
+        submit = second.tool("type", id=field, text="Sample", replace=True, submit=True)
+        check(e, "unfocused submit refused before writing", submit["isError"] and "Focus required"
+              in submit["content"][0]["text"] and harness.read_json(frames)["subject"] == "Draft subject")
+        second.look()
+        (directory / "allow-session").touch()
+        audit = directory / "audit.jsonl"
+        start = len(audit.read_text().splitlines())
+        resize = second.tool("batch", steps=[{"tool": "click", "id": button}])
+        check(e, "button press completed once", not resize["isError"] and "click: done"
+              in resize["content"][0]["text"])
+        records = [json.loads(line) for line in audit.read_text().splitlines()[start:]]
+        check(e, "one decision for resize", len(records) == 1 and records[0]["verdict"] == "auto"
+              and records[0]["action_kind"] == "click")
+        harness.wait_for("fixture resize", lambda: harness.read_json(frames)["resized"], timeout=3)
+        refreshed = first.look()
+        refused = first.tool("batch", steps=[click])
+        check(e, "changed bounds revoke prior approval", refreshed["bounds"] != original["bounds"]
+              and refused["isError"] and "Session approval required" in refused["content"][0]["text"]
+              and not harness.read_json(frames)["details"])
 
 
 def fixture(e, session, directory, writer, reader):
@@ -123,21 +159,25 @@ def fixture(e, session, directory, writer, reader):
     writer.look()
     check(e, "unregistered control refused", writer.tool("click", id=99)["isError"])
     writer.look()
+    (directory / "allow-session").touch()
     check(e, "Return stops a batch", writer.tool("batch", steps=[{"tool": "press", "key": "return"}])["isError"])
     writer.look()
 
     def control(kind, label):
         matches = [c["id"] for c in controls if c["kind"] == kind and c["label"] == label and c["registered"]]
         if len(matches) != 1:
-            raise harness.Failure("Expected one registered fixture " + kind)
+            raise harness.Failure(f"Expected one registered fixture {kind}, found {len(matches)}, truncated={window['truncated']}")
         return matches[0]
 
     field = control("textField", "Subject")
     popup = control("popUpButton", "Blue")
     click = {"tool": "click", "id": control("checkBox", "Show details")}
+    check_grants(e, writer.env, frames, directory, click, control("button", "Fixture Button"), field)
+    writer.look()
     sample = "MCP fixture " + secrets.token_hex(6)
     steps = [{"tool": "type", "text": sample, "replace": True, "id": field},
              {"tool": "select", "id": popup, "option": "Green"}, click]
+    (directory / "allow-session").touch()
     answer = writer.tool("batch", steps=steps, look_after=True)
     if answer["isError"]:
         raise harness.Failure("Fixture batch stopped: " + answer["content"][0]["text"])
@@ -162,6 +202,7 @@ def fixture(e, session, directory, writer, reader):
           and "click: done\nApp changed" in stopped["content"][0]["text"] and not harness.read_json(frames)["details"])
     (directory / "switch").unlink()
     writer.look()
+    (directory / "allow-session").touch()
     (directory / "input").touch()
     paused = writer.tool("batch", steps=[click, click])
     check(e, "input pauses before step two", paused["isError"] and "Paused by user input"

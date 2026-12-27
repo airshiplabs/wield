@@ -83,8 +83,7 @@ extension MCPBridge {
                 let sent = OSAllocatedUnfairLock(initialState: false)
                 Task.detached {
                     let reply = await session.reply(request, agent: agent, reader: reader, directory: directory) {
-                        var connection = pollfd(fd: fd, events: 0, revents: 0)
-                        return poll(&connection, 1, 0) == 0 && authenticate(token, directory: directory) == agent
+                        LocalSocketServer.connected(fd) && authenticate(token, directory: directory) == agent
                     }
                     let ok = LocalLines.send(reply ?? Data(), to: fd)
                     sent.withLock { $0 = ok }

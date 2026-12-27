@@ -127,6 +127,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         label.drawsBackground = true
         label.backgroundColor = Self.labelColour
         label.textColor = .black
+        button.target = self
+        button.action = #selector(resizeWindow)
         button.frame = CGRect(x: 64, y: 124, width: 160, height: 32)
         scroll.frame = CGRect(x: 64, y: 172, width: 512, height: 120)
         textView.font = .systemFont(ofSize: 14)
@@ -227,6 +229,11 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         writeFrames()
     }
 
+    @objc private func resizeWindow() {
+        window.setContentSize(CGSize(width: Self.contentSize.width + 20, height: Self.contentSize.height))
+        writeFrames()
+    }
+
     @objc private func recordChange() { writeFrames() }
 
     private func writeFrames() {
@@ -236,6 +243,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "menuPressed": menuPressed,
             "timesResignedActive": timesResignedActive,
             "window": json(topLeft(window.frame)),
+            "resized": window.frame.width > Self.contentSize.width,
             "label": element(screenFrame(of: label), text: Self.labelText),
             "button": element(screenFrame(of: button), text: Self.buttonTitle),
             "textView": element(screenFrame(of: scroll), text: Self.paragraphs.joined(separator: "\n")),

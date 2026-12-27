@@ -53,6 +53,7 @@ import WieldCore
     }
 
     private func denied(_ call: MCPCall, _ reason: String, bundle: String) -> MCPResult {
+        if call.tool == .look { invalidate() }
         do {
             try audit.append(agent: agent.id, bundle: bundle, kind: call.tool,
                              control: call.arguments["id"] as? Int, verdict: .denied)
@@ -62,8 +63,11 @@ import WieldCore
 
     func execute(_ call: MCPCall) async -> MCPResult {
         guard let app = front, let bundle = app.bundleIdentifier, let name = app.localizedName, !name.isEmpty,
-              app.processIdentifier != getpid() else { return denied(call, "No front app", bundle: "-") }
-        if view?.capture.pid != app.processIdentifier { invalidate() }
+              app.processIdentifier != getpid() else {
+            invalidate()
+            return denied(call, "No front app", bundle: "-")
+        }
+        if view?.capture.pid != app.processIdentifier || view?.bundle != bundle { invalidate() }
         if let reason = agent.denial(bundle: bundle, name: name, writing: call.tool != .look) {
             return denied(call, reason, bundle: bundle)
         }
@@ -84,11 +88,22 @@ import WieldCore
             return denied(call, "Window changed or look required", bundle: bundle)
         }
         let batch = call.tool == .batch
+        #if WIELD_TEST_HOOKS
+        // Consume one explicit fixture approval. Reads never create or renew a grant.
+        if batch, grant == nil, !paused, !agent.readOnly, Headless.fixturePID == view.capture.pid,
+           unlink(directory.appendingPathComponent("allow-session").path) == 0 {
+            grant = MCPPolicy.Grant(pid: view.capture.pid, start: Self.now)
+        }
+        #endif
         if batch && (grant == nil || paused) { return denied(call, "Session approval required", bundle: bundle) }
         if batch { watch() }
         let calls = batch ? call.steps : [call]
         var results = [String]()
         for item in calls {
+            guard self.view != nil else {
+                let error = denied(item, "App or window changed", bundle: bundle)
+                return MCPResult((results + [error.text]).joined(separator: "\n"), failed: true)
+            }
             #if WIELD_TEST_HOOKS
             if !results.isEmpty && Headless.isOn {
                 await holdForVerification("hold")
@@ -110,6 +125,9 @@ import WieldCore
         }
         if batch && call.arguments["look_after"] as? Bool == true,
            let followUp = MCPCall(name: "look", arguments: [:]) {
+            guard self.view != nil else {
+                return MCPResult((results + ["App or window changed"]).joined(separator: "\n"), failed: true)
+            }
             let after = await look(followUp, pid: app.processIdentifier, bundle: bundle)
             results.append(after.text)
             return MCPResult(results.joined(separator: "\n"), failed: after.failed)
@@ -135,22 +153,23 @@ import WieldCore
     }
 
     private func look(_ call: MCPCall, pid: pid_t, bundle: String) async -> MCPResult {
-        invalidate()
         if let reason = budget.consume(agent, now: Self.now) { return denied(call, reason, bundle: bundle) }
         guard authorized(), let window = await reader.mcpWindow(pid: pid, bundle: bundle,
             title: call.arguments["window"] as? String, limit: call.arguments["max_elements"] as? Int ?? 250),
             authorized(), !budget.expired(agent, now: Self.now) else {
             return denied(call, "Window unavailable", bundle: bundle)
         }
+        if let previous = view, grant != nil {
+            let same = await reader.sameWindow(previous, window)
+            if paused || !same { grant = nil }
+        }
         do {
             try audit.append(agent: agent.id, bundle: bundle, kind: .look, control: nil, verdict: .auto)
-        } catch { return MCPResult("Audit unavailable", failed: true) }
-        view = window
-        #if WIELD_TEST_HOOKS
-        if Headless.fixturePID == pid && !agent.readOnly && !paused {
-            grant = MCPPolicy.Grant(pid: pid, start: Self.now)
+        } catch {
+            invalidate()
+            return MCPResult("Audit unavailable", failed: true)
         }
-        #endif
+        view = window
         let elements: [[String: Any]] = window.controls.map {
             ["id": $0.id, "kind": $0.kind.rawValue, "label": $0.label ?? "", "isSecure": $0.isSecure,
              "registered": window.capture.context.actions.canTarget(control: $0.id)]
@@ -185,7 +204,8 @@ import WieldCore
         case .type:
             guard let text = args["text"] as? String else { return nil }
             return Plan(step: .type(text: text, control: id),
-                        mutation: .type(text, replace: args["replace"] as? Bool == true), control: id)
+                        mutation: .type(text, replace: args["replace"] as? Bool == true,
+                                        submit: args["submit"] as? Bool == true), control: id)
         case .press:
             guard let raw = args["key"] as? String, let key = ActionKey(rawValue: raw == "enter" ? "return" : raw)
             else { return nil }
@@ -211,7 +231,7 @@ import WieldCore
               !target.description.isSecure, target.description.place != .unread else { return stop("Target unavailable") }
 
         let desc = target.description
-        let submit = call.arguments["submit"] as? Bool == true
+        let submit = plan.mutation?.submits == true
         var decisions = [MCPPolicy.judge(plan.step, target: desc, changed: changed)]
         var action = "\(call.tool.rawValue) • \(TextFlattening.snippet(desc.label ?? "focused control", limit: 48))"
         if case let .select(option) = plan.mutation {
@@ -221,13 +241,17 @@ import WieldCore
             decisions.append(MCPPolicy.judge(plan.step, target: item, changed: changed))
             action += " → " + TextFlattening.snippet(option, limit: 48)
         }
-        if case let .type(text, replace) = plan.mutation {
+        if case let .type(text, replace, _) = plan.mutation {
             guard desc.takesText else { return stop("Expected a text field") }
             if replace { decisions.append(MCPPolicy.judge(.replace(text: text), target: desc, changed: changed)) }
             action += replace ? " (replace)" : " (insert)"
             action += " “" + TextFlattening.snippet(text, limit: 80) + "”"
             if submit {
-                decisions.append(MCPPolicy.judge(.key(.return, modifiers: []), target: desc, changed: true))
+                let key = ActionStep.key(.return, modifiers: [])
+                guard await reader.mcpMatches(target, step: key, view: view) else {
+                    return stop("Focus required for submit")
+                }
+                decisions.append(MCPPolicy.judge(key, target: desc, changed: true))
                 action += " and press Return"
             }
         }
@@ -265,20 +289,23 @@ import WieldCore
         } catch { return MCPResult("Audit unavailable", failed: true) }
 
         let work = Task { @MainActor in
-            await self.apply(plan, to: target, view: view, submit: submit)
+            await self.apply(plan, to: target, view: view)
         }
         running = work
         watch()
         let completed = await work.value
         running = nil
-        guard !paused else { return stop("Paused by user input") }
-        guard await reader.stillFront(view) else { return stop("App or window changed") }
-        guard completed else { return stop("Step unconfirmed. Check the window before retrying.") }
+        // The audit already contains the decision. Never record a second denial after dispatch.
+        if !(await reader.stillFront(view)) { invalidate() }
+        if paused { return MCPResult("Paused by user input", failed: true) }
+        guard completed else {
+            return MCPResult("Step unconfirmed. Check the window before retrying.", failed: true)
+        }
         if MCPPolicy.changesForm(plan.step, target: desc) { changed = true }
         return MCPResult("\(call.tool.rawValue): done")
     }
 
-    private func apply(_ plan: Plan, to target: ActTarget, view: MCPWindow, submit: Bool) async -> Bool {
+    private func apply(_ plan: Plan, to target: ActTarget, view: MCPWindow) async -> Bool {
         let deadline = min(budget.deadline(agent), grant?.deadline ?? .infinity)
         guard await reader.mcpMatches(target, step: plan.step, view: view), !Task.isCancelled,
               authorized(), Self.now < deadline else { return false }
@@ -288,7 +315,7 @@ import WieldCore
                 Self.now < deadline && live()
             })
             else { return false }
-            if !submit { return true }
+            if !mutation.submits { return true }
             let key = ActionStep.key(.return, modifiers: [])
             guard await reader.mcpMatches(target, step: key, view: view), authorized(),
                   !budget.expired(agent, now: Self.now), !Task.isCancelled else { return false }
