@@ -2,7 +2,7 @@ import Foundation
 
 /// Bundle IDs cover localized apps. Also check the supplied localized display name
 /// independently, including when the bundle ID is absent or the app is allowlisted.
-enum SensitiveApps {
+public enum SensitiveApps {
     private static let prefixes = [
         "com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.",
         "org.alacritty", "net.kovidgoyal.kitty",
@@ -32,7 +32,11 @@ enum SensitiveApps {
     }
 
     static func contains(_ target: StepTarget) -> Bool {
-        let id = target.bundleIdentifier?.lowercased() ?? ""
-        return prefixes.contains(where: id.hasPrefix) || names.contains(normalized(target.appName))
+        contains(bundleIdentifier: target.bundleIdentifier, name: target.appName)
+    }
+
+    public static func contains(bundleIdentifier: String?, name: String) -> Bool {
+        let id = bundleIdentifier?.lowercased() ?? ""
+        return prefixes.contains(where: id.hasPrefix) || names.contains(normalized(name))
     }
 }

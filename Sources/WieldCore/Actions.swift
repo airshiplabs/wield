@@ -41,12 +41,14 @@ public struct PointControl: Sendable, Equatable {
 
     public var id: Int
     public var kind: Kind
-    public var label: String?
+    public let label: String?
+    public let isSecure: Bool
 
-    public init(id: Int, kind: Kind, label: String?) {
+    public init(id: Int, kind: Kind, label: String?, isSecure: Bool = false) {
         self.id = id
         self.kind = kind
-        self.label = label
+        self.isSecure = isSecure
+        self.label = isSecure ? nil : label
     }
 }
 
@@ -72,7 +74,7 @@ public enum ActionScope: Sendable, Equatable {
             case let .element(_, controls, listCut) = self, !listCut,
             controls.count(where: { $0.id == id }) == 1,
             let control = controls.first(where: { $0.id == id }),
-            let label = control.label
+            !control.isSecure, let label = control.label
         else { return false }
         return !controls.contains { other in
             other.id != id && other.label == label && other.kind.takesText == control.kind.takesText

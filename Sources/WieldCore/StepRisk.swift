@@ -84,7 +84,8 @@ public struct StepTarget: Sendable, Equatable {
     /// field. Even the same element can change to a password field after a click.
     /// Another text field at the point, such as one a page script focused on the click, is not.
     public func isJudgedField(_ focused: StepTarget?, sameElement: Bool) -> Bool {
-        !isSecure && focused == self
+        guard !isSecure, let focused else { return false }
+        return matchesAfterPointerArrived(focused, sameElement: sameElement)
     }
 
     /// True when a typeAt at `point`, whose target the gate read as this, may type into
