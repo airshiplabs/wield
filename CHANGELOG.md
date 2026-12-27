@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Settings has a Voice tab for checking permissions, previewing spoken replies
   and choosing voice preferences. Global voice control is not enabled yet.
+- Connect a local MCP client through `Wield --mcp`. Each agent needs its
+  own token and a list of permitted apps. Access starts read-only.
 
 ### Changed
 

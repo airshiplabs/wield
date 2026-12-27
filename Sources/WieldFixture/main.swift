@@ -47,6 +47,12 @@ final class PaintedLabel: NSView {
     }
 }
 
+/// The cell owns the AXPopUpButton role and value. Expose its closed menu
+/// here so the button stays in the tree and the fixture never opens a modal menu.
+final class FixtureChoiceCell: NSPopUpButtonCell {
+    override func accessibilityChildren() -> [Any]? { menu.map { [$0] } }
+}
+
 final class Canvas: NSView {
     static let colour = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
 
@@ -93,6 +99,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let scroll = NSTextView.scrollableTextView()
     private let canvas = Canvas()
     private let plain = NSTextField(string: "Ordinary field")
+    private let subject = NSTextField(string: "Draft subject")
+    private let choice = NSPopUpButton()
+    private let details = NSButton(checkboxWithTitle: "Show details", target: nil, action: nil)
     private let password = PasswordField()
     private let changing = ChangingField(string: "Visible before switching")
     private let secureSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
@@ -118,12 +127,31 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         label.drawsBackground = true
         label.backgroundColor = Self.labelColour
         label.textColor = .black
+        button.target = self
+        button.action = #selector(resizeWindow)
         button.frame = CGRect(x: 64, y: 124, width: 160, height: 32)
         scroll.frame = CGRect(x: 64, y: 172, width: 512, height: 120)
         textView.font = .systemFont(ofSize: 14)
         textView.string = Self.paragraphs.joined(separator: "\n")
         canvas.frame = CGRect(x: 64, y: 308, width: 512, height: 148)
         plain.frame = CGRect(x: 64, y: 472, width: 240, height: 26)
+        subject.frame = CGRect(x: 336, y: 514, width: 240, height: 26)
+        subject.setAccessibilityLabel("Subject")
+        content.addSubview(subject)
+        choice.cell = FixtureChoiceCell(textCell: "", pullsDown: false)
+        choice.frame = CGRect(x: 64, y: 664, width: 200, height: 28)
+        for title in ["Blue", "Green"] {
+            let item = NSMenuItem(title: title, action: #selector(choose), keyEquivalent: "")
+            item.target = self
+            choice.menu?.addItem(item)
+        }
+        choice.selectItem(at: 0)
+        details.frame = CGRect(x: 336, y: 664, width: 200, height: 28)
+        for control in [choice, details] {
+            control.target = self
+            control.action = #selector(recordChange)
+            content.addSubview(control)
+        }
         password.frame = CGRect(x: 336, y: 472, width: 240, height: 26)
         password.stringValue = ChangingField.probe
         changing.frame = CGRect(x: 64, y: 514, width: 240, height: 26)
@@ -197,6 +225,18 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         writeFrames()
     }
 
+    @objc private func choose(_ sender: NSMenuItem) {
+        choice.select(sender)
+        writeFrames()
+    }
+
+    @objc private func resizeWindow() {
+        window.setContentSize(CGSize(width: Self.contentSize.width + 20, height: Self.contentSize.height))
+        writeFrames()
+    }
+
+    @objc private func recordChange() { writeFrames() }
+
     private func writeFrames() {
         let frames: [String: Any] = [
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
@@ -204,6 +244,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "menuPressed": menuPressed,
             "timesResignedActive": timesResignedActive,
             "window": json(topLeft(window.frame)),
+            "resized": window.frame.width > Self.contentSize.width,
             "label": element(screenFrame(of: label), text: Self.labelText),
             "button": element(screenFrame(of: button), text: Self.buttonTitle),
             "textView": element(screenFrame(of: scroll), text: Self.paragraphs.joined(separator: "\n")),
@@ -212,6 +253,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "plain": element(screenFrame(of: plain), text: plain.stringValue),
             "password": element(screenFrame(of: password), text: ""),
             "changing": element(screenFrame(of: changing), text: changing.stringValue),
+            "subject": subject.stringValue,
+            "choice": choice.titleOfSelectedItem ?? "",
+            "details": details.state == .on,
             "secure": changing.accessibilitySubrole() == .secureTextField,
             "canvas": element(screenFrame(of: canvas), text: ""),
         ]

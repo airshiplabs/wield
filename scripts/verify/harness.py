@@ -282,7 +282,7 @@ def load_session():
     return session
 
 
-def up(empty_profile=False):
+def up(empty_profile=False, *, mcp=None):
     """Starts a session and returns it with the desktop lock it took. The
     stub model inherits the lock, so the session keeps the desktop until
     down() stops the stub, even after the caller closes the lock or exits.
@@ -341,6 +341,8 @@ def up(empty_profile=False):
         save_session(session)
 
         mode = ["--env", "WIELD_VERIFY_HEADLESS=%d" % session["pids"]["WieldFixture"]] if session["headless"] else []
+        if mcp is not None:
+            mode.extend(["--env", "WIELD_VERIFY_MCP=" + mcp])
         run(
             "open", "-n", "-g", SHARED_APP,
             "--env", "WIELD_VERIFY_DIR=%s" % directory, *mode,

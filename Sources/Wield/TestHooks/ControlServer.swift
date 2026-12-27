@@ -11,83 +11,18 @@ struct ControlError: LocalizedError {
 
 /// Only the user running the verification app may send it commands.
 enum ControlServer {
-    private static let maxRequestBytes = 1 << 20
     typealias Handler = @MainActor @Sendable (Data) async -> Data
 
     static func start(socketPath: String, handler: @escaping Handler) throws {
-        unlink(socketPath)
-        let listener = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard listener >= 0 else { throw ControlError("socket: \(lastError)") }
-
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let capacity = MemoryLayout.size(ofValue: address.sun_path)
-        guard socketPath.utf8.count < capacity else {
-            throw ControlError("socket path is longer than \(capacity - 1) bytes: \(socketPath)")
-        }
-        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: socketPath.utf8) }
-        let bound = withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        try LocalSocketServer.start(socketPath) { fd in
+            var lines = LocalLines()
+            guard let request = lines.next(fd) else { return }
+            let done = DispatchSemaphore(value: 0)
+            Task {
+                _ = LocalLines.send(await handler(request), to: fd)
+                done.signal()
             }
-        }
-        guard bound == 0 else { throw ControlError("bind \(socketPath): \(lastError)") }
-        guard chmod(socketPath, 0o600) == 0 else {
-            let error = ControlError("chmod \(socketPath): \(lastError)")
-            close(listener)
-            unlink(socketPath)
-            throw error
-        }
-        guard listen(listener, 8) == 0 else { throw ControlError("listen: \(lastError)") }
-
-        Thread.detachNewThread {
-            while true {
-                let client = accept(listener, nil, nil)
-                guard client >= 0 else { continue }
-                var uid: uid_t = 0
-                var gid: gid_t = 0
-                guard getpeereid(client, &uid, &gid) == 0, uid == geteuid() else {
-                    close(client)
-                    continue
-                }
-                var on: Int32 = 1
-                setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-                let request = readLine(from: client)
-                guard !request.isEmpty else {
-                    close(client)
-                    continue
-                }
-                Task {
-                    write(await handler(request) + [0x0A], to: client)
-                    close(client)
-                }
-            }
-        }
-    }
-
-    private static var lastError: String {
-        String(cString: strerror(errno))
-    }
-
-    private static func readLine(from client: Int32) -> Data {
-        var line = Data()
-        var chunk = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let count = read(client, &chunk, chunk.count)
-            guard count > 0 else { return Data() }
-            let part = chunk[..<count].prefix { $0 != 0x0A }
-            guard line.count + part.count <= maxRequestBytes else { return Data() }
-            line.append(contentsOf: part)
-            if part.count < count { return line }
-        }
-    }
-
-    private static func write(_ data: Data, to client: Int32) {
-        var sent = 0
-        while sent < data.count {
-            let count = data.withUnsafeBytes { Darwin.write(client, $0.baseAddress! + sent, data.count - sent) }
-            guard count > 0 else { return }
-            sent += count
+            done.wait()
         }
     }
 }

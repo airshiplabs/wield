@@ -21,7 +21,9 @@ verify: test verify-scripts verify-site verify-app
 verify-app:
 	scripts/verify/build.sh
 	python3 scripts/verify/voice_audio.py
-	scripts/verify/app.py
+	app_status=0; scripts/verify/app.py || app_status=$$?; \
+	env -u WIELD_TAKE_DESKTOP scripts/verify/mcp.py || exit $$?; \
+	exit $$app_status
 
 verify-site:
 	scripts/verify/site.py

@@ -1,5 +1,10 @@
 import AppKit
 
+if CommandLine.arguments.dropFirst().contains("--mcp") {
+    MCPBridge.run()
+    exit(0)
+}
+
 #if WIELD_TEST_HOOKS
 if Headless.isOn && CommandLine.arguments.contains("--verify-voice-ui") {
     _ = NSApplication.shared

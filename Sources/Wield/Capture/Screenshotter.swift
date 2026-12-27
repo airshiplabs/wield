@@ -5,7 +5,13 @@ import WieldCore
 enum Screenshotter {
     private static let longestSidePixels: CGFloat = 1568
 
+    // MCP look returns these bounds without capturing pixels from overlapping windows.
+    static func validWindowBounds(_ rect: CGRect) -> Bool {
+        !rect.isEmpty && !rect.isInfinite && [rect.minX, rect.minY, rect.maxX, rect.maxY].allSatisfy(\.isFinite)
+    }
+
     static func capturePNG(ofTopLeftRect rect: CGRect) async -> Data? {
+        guard validWindowBounds(rect) else { return nil }
         #if WIELD_TEST_HOOKS
         if Headless.isOn { return nil }
         #endif
