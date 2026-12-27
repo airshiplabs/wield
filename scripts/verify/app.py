@@ -869,7 +869,7 @@ def shipped_build(evidence):
         rights = harness.run("codesign", "-d", "--entitlements", "-", "--xml", path).stdout
         evidence.check(name, (helper or "Sparkle.framework") + " signed without Wield's microphone entitlement",
                        "com.apple.security.device.audio-input" not in rights, "no microphone", rights or "none")
-    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection"]
+    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio"]
 
     def hook_strings(path):
         strings = harness.run("strings", "-a", path).stdout

@@ -1,11 +1,8 @@
-import AVFoundation
-import Speech
+import Foundation
+import WieldCore
 
 enum SpeechFailure: LocalizedError {
-    case speechNotAllowed
-    case microphoneNotAllowed
-    case unavailable
-    case failed(String)
+    case speechNotAllowed, microphoneNotAllowed, unavailable, interrupted
 
     var errorDescription: String? {
         switch self {
@@ -14,104 +11,229 @@ enum SpeechFailure: LocalizedError {
         case .microphoneNotAllowed:
             "The microphone is off for Wield. Turn it on in System Settings > Privacy & Security."
         case .unavailable:
-            "Speech recognition is not available right now."
-        case let .failed(message):
-            "Speech recognition stopped: \(message)"
+            "On-device speech is unavailable. Type your request instead."
+        case .interrupted:
+            "Speech input stopped. Start listening again when ready."
         }
     }
 }
 
+/// Each client owns its cancellation handle. Exactly one may be authorizing, recording or draining.
 @MainActor
 final class SpeechListener {
-    private let engine = AVAudioEngine()
-    private var task: SFSpeechRecognitionTask?
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private static var active: SpeechListener?
+    static var busy: Bool { active != nil }
+    static func interruptActive() { active?.complete(.empty, .interrupted) }
+
+    private let rolloverInterval: Duration
+    private let prepare: @MainActor () async throws -> any SpeechTranscribing
+    private var input: (any SpeechTranscribing)?
+    private var work: Task<Void, Never>?
     private var generation = 0
+    private var activation = 0
+    private var drainStart: ContinuousClock.Instant?
+    private var rolling = false
+    private var waitForRelease = false
+    private var prefix = ""
+    private var partial = ""
+    private var draftOnly = false
+    private var recovered = false
+    private var onText: ((String) -> Void)?
+    private var onLevel: ((Float) -> Void)?
+    private var onEchoCancellation: ((Bool) -> Void)?
+    private var onEnd: ((SpeechDrainPolicy.Result, SpeechFailure?) -> Void)?
+
+    init(rolloverInterval: Duration = .seconds(50),
+         prepare: @escaping @MainActor () async throws -> any SpeechTranscribing = { try await Microphone.authorized() }) {
+        self.rolloverInterval = rolloverInterval
+        self.prepare = prepare
+    }
+
+    /// The caller supplies the indicator and callbacks before allowing capture.
+    func register(_ combo: KeyCombo, mode: VoiceActivationMode = .holdToTalk,
+                  onPress: @escaping () -> Void) throws -> HotKeyCenter.Token {
+        var pressed: Int?
+        let press = { [weak self] in
+            guard let self else { return }
+            switch mode.press(listening: Self.active === self && (self.drainStart == nil || self.rolling)) {
+            case .start:
+                let previous = self.activation
+                onPress()
+                pressed = self.activation != previous ? self.activation : nil
+            case .finish: self.finishInput()
+            case nil: break
+            }
+        }
+        guard mode.release == .finish else {
+            return try HotKeyCenter.shared.register(combo, action: press)
+        }
+        return try HotKeyCenter.shared.register(combo, onPress: press, onRelease: { [weak self] in
+            defer { pressed = nil }
+            guard let self, pressed == self.activation else { return }
+            self.finishInput()
+        }, onLostRelease: { [weak self] in
+            defer { pressed = nil }
+            guard let self, pressed == self.activation, Self.active === self else { return }
+            self.complete(.empty, .interrupted)
+        })
+    }
 
     func start(
-        onText: @escaping @MainActor (String) -> Void,
-        onEnd: @escaping @MainActor (SpeechFailure?) -> Void
+        waitForRelease: Bool = true,
+        onText: @escaping (String) -> Void,
+        onLevel: @escaping (Float) -> Void = { _ in },
+        onEchoCancellation: @escaping (Bool) -> Void = { _ in },
+        onEnd: @escaping (SpeechDrainPolicy.Result, SpeechFailure?) -> Void
     ) {
-        stop()
-        let current = generation
-        Task { [weak self] in
-            let failure = await Self.authorize()
-            guard let self, current == self.generation else { return }
-            if let failure {
-                onEnd(failure)
-                return
-            }
-            guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
-                onEnd(.unavailable)
-                return
-            }
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-            request.addsPunctuation = true
-            if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        cancel()
+        Self.interruptActive()
+        guard !Self.busy else { onEnd(.empty, .interrupted); return }
+        activation += 1
+        Self.active = self
+        _ = SystemSleepLockObserver.shared
+        VoiceSpeaker.shared.stop()
+        self.waitForRelease = waitForRelease
+        self.onText = onText
+        self.onLevel = onLevel
+        self.onEchoCancellation = onEchoCancellation
+        self.onEnd = onEnd
+        beginSegment()
+    }
 
-            let input = engine.inputNode
-            Self.installTap(on: input, feeding: request)
-            engine.prepare()
+    private func beginSegment() {
+        let current = generation
+        work = Task { [weak self] in
+            guard let self, current == generation else { return }
             do {
-                try engine.start()
+                let source = try await prepare()
+                guard current == generation else { source.cancel(); return }
+                guard !VoiceSpeaker.shared.isSpeaking else { source.cancel(); throw SpeechFailure.interrupted }
+                input = source
+                let processed = try source.start { [weak self] event in
+                    guard let self, current == self.generation else { return }
+                    self.receive(event)
+                }
+                guard current == generation else { return }
+                onEchoCancellation?(processed)
+                if source.needsRollover {
+                    try await Task.sleep(for: rolloverInterval)
+                    if current == generation { drain(rollover: true) }
+                }
             } catch {
-                input.removeTap(onBus: 0)
-                onEnd(.failed(error.localizedDescription))
-                return
-            }
-            self.request = request
-            task = Self.recognize(with: recognizer, request: request) { [weak self] text, isFinal, failure in
-                guard let self, current == self.generation else { return }
-                if let text { onText(text) }
-                if isFinal || failure != nil {
-                    self.stop()
-                    onEnd(failure)
+                if current == generation, !Task.isCancelled {
+                    complete(.empty, error as? SpeechFailure ?? .unavailable)
                 }
             }
         }
     }
 
-    func stop() {
+    /// Release closes the device synchronously. Only the current recognizer may still report.
+    func finishInput() {
+        guard Self.active === self else { return }
+        rolling = false
+        if input == nil {
+            complete(prefix.isEmpty ? .empty : (draftOnly ? .draft(prefix) : .final(prefix)), nil)
+            return
+        }
+        if drainStart == nil { drain(rollover: false) }
+    }
+
+    private func drain(rollover: Bool) {
+        let current = generation
+        rolling = rollover
+        let start = ContinuousClock.now
+        drainStart = start
+        work?.cancel()
+        input?.finishInput()
+        guard current == generation else { return }
+        precondition(input?.isRunning != true)
+        work = Task { [weak self] in
+            do { try await Task.sleep(until: start + SpeechDrainPolicy.grace, clock: .continuous) }
+            catch { return }
+            guard let self, current == self.generation else { return }
+            self.finishSegment(nil)
+        }
+    }
+
+    private func receive(_ event: SpeechEvent) {
+        if let drainStart, drainStart.duration(to: .now) >= SpeechDrainPolicy.grace {
+            finishSegment(nil)
+            return
+        }
+        switch event {
+        case .partial(let text):
+            partial = text
+            onText?(Dictation.draft(base: prefix, heard: text))
+        case .final(let text):
+            if drainStart == nil {
+                // Silence can end recognition immediately. Restarting here would repeatedly open the mic.
+                guard !text.allSatisfy(\.isWhitespace) else { complete(.empty, .interrupted); return }
+                rolling = waitForRelease
+            }
+            finishSegment(text)
+        case .level(let level):
+            if drainStart == nil { onLevel?(level) }
+        case .configurationChanged:
+            guard drainStart == nil else { return }
+            guard !recovered else { complete(.empty, .interrupted); return }
+            recovered = true
+            rolling = true
+            finishSegment(nil)
+        case .interrupted:
+            complete(.empty, .interrupted)
+        case .failed:
+            if drainStart != nil { finishSegment(nil) }
+            else { complete(.empty, .unavailable) }
+        }
+    }
+
+    private func finishSegment(_ final: String?) {
+        let result = SpeechDrainPolicy.result(final: final, partial: partial, elapsed: drainStart?.duration(to: .now) ?? .zero)
+        switch result {
+        case .final(let text): prefix = Dictation.draft(base: prefix, heard: text)
+        case .draft(let text):
+            draftOnly = true
+            prefix = Dictation.draft(base: prefix, heard: text)
+        case .empty: break
+        }
+        let current = generation
+        if !prefix.isEmpty { onText?(prefix) }
+        guard current == generation else { return } // Editing Chat's draft can start a new generation.
+        if rolling {
+            resetSegment()
+            beginSegment()
+        } else {
+            complete(prefix.isEmpty ? .empty : (draftOnly ? .draft(prefix) : .final(prefix)), nil)
+        }
+    }
+
+    private func resetSegment() {
         generation += 1
-        if engine.isRunning {
-            engine.stop()
-            engine.inputNode.removeTap(onBus: 0)
-        }
-        request?.endAudio()
-        task?.cancel()
-        request = nil
-        task = nil
+        work?.cancel()
+        work = nil
+        input?.cancel()
+        precondition(input?.isRunning != true)
+        input = nil
+        partial = ""
+        rolling = false
+        drainStart = nil
     }
 
-    private nonisolated static func authorize() async -> SpeechFailure? {
-        let status = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-        }
-        guard status == .authorized else { return .speechNotAllowed }
-        guard await AVCaptureDevice.requestAccess(for: .audio) else { return .microphoneNotAllowed }
-        return nil
+    private func complete(_ result: SpeechDrainPolicy.Result, _ failure: SpeechFailure?) {
+        let callback = onEnd
+        cancel()
+        callback?(result, failure)
     }
 
-    private nonisolated static func installTap(
-        on input: AVAudioInputNode,
-        feeding request: SFSpeechAudioBufferRecognitionRequest
-    ) {
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
-            request.append(buffer)
-        }
-    }
-
-    private nonisolated static func recognize(
-        with recognizer: SFSpeechRecognizer,
-        request: SFSpeechAudioBufferRecognitionRequest,
-        handler: @escaping @MainActor (String?, Bool, SpeechFailure?) -> Void
-    ) -> SFSpeechRecognitionTask {
-        recognizer.recognitionTask(with: request) { result, error in
-            let text = result?.bestTranscription.formattedString
-            let isFinal = result?.isFinal ?? false
-            let failure = error.map { SpeechFailure.failed($0.localizedDescription) }
-            Task { @MainActor in handler(text, isFinal, failure) }
-        }
+    func cancel() {
+        resetSegment()
+        if Self.active === self { Self.active = nil }
+        prefix = ""
+        draftOnly = false
+        recovered = false
+        onText = nil
+        onEnd = nil
+        onLevel = nil
+        onEchoCancellation = nil
     }
 }

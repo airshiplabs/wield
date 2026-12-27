@@ -15,7 +15,7 @@ struct ChatView: View {
         VStack(spacing: 0) {
             header
             if !model.messages.isEmpty { transcript }
-            if let errorText = model.errorText { errorRow(errorText) }
+            if let message = model.errorText ?? model.echoWarning { errorRow(message) }
             inputBar
         }
         .frame(width: Self.width)

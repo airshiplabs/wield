@@ -20,6 +20,7 @@ verify: test verify-scripts verify-site verify-app
 
 verify-app:
 	scripts/verify/build.sh
+	python3 scripts/verify/voice_audio.py
 	scripts/verify/app.py
 
 verify-site:
