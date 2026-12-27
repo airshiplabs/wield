@@ -43,7 +43,11 @@ final class VoiceBar {
     private(set) var transcript = ""
     private(set) var level: Float = 0
     private(set) var preview: Preview?
-    private(set) var reviewing = false
+    private(set) var reviewing = false {
+        didSet {
+            if reviewing != oldValue && preview == nil { layout() }
+        }
+    }
     private(set) var step = ""
     private(set) var instruction = ""
     private(set) var panel: VoiceBarPanel?
@@ -86,6 +90,7 @@ final class VoiceBar {
         statusButton?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Wield · \(mic.rawValue)")
     }
 
+    /// Target is in global AppKit points (bottom-left origin). Guide captures use top-left points.
     @discardableResult
     func start(mode: VoiceControlMode = .guide, target: CGRect? = nil) -> Bool {
         stop()
@@ -115,7 +120,8 @@ final class VoiceBar {
         guard let panel, let visible = screen?.visibleFrame else { return }
         let width = min(400, visible.width - 24)
         let reviewHeight: CGFloat = (preview?.change.count ?? 0) > 100 ? 304 : 248
-        let height = min(visible.height * 0.6, (preview == nil ? 142 : reviewHeight) + (width < 360 ? 60 : 0))
+        let contentHeight: CGFloat = preview != nil ? reviewHeight : (reviewing ? 304 : 142)
+        let height = min(visible.height * 0.6, contentHeight + (width < 360 ? 60 : 0))
         var frame = CGRect(x: visible.midX - width / 2, y: visible.minY + 16, width: width, height: height)
         if let target, target.intersects(frame) {
             frame.origin.y = min(target.maxY + 12, visible.maxY - height - 12)
@@ -134,7 +140,9 @@ final class VoiceBar {
 
     func partial(_ text: String, rms: Float, now: ContinuousClock.Instant = .now) {
         guard session.phase == .listening, mic == .listening else { return }
-        transcript = VoiceSpeaker.spokenText(text)
+        // Live text follows the latest words, even after the spoken reply limit.
+        let tail = String(text.unicodeScalars.suffix(960))
+        transcript = String(VoiceSpeaker.spokenText(tail, limit: 960).suffix(240))
         if now >= nextSample {
             level = rms.isFinite ? min(1, max(0, rms)) : 0
             nextSample = now + .milliseconds(100)
@@ -145,8 +153,17 @@ final class VoiceBar {
         guard panel != nil else { return }
         let previous = session.phase
         session.handle(.utterance(text))
+        guard session.phase != previous else { return }
         if session.phase == .idle { stop(); return }
         if session.phase == .paused { pause(); return }
+        if previous == .paused && session.phase == .listening {
+            transcript = ""
+            step = ""
+            instruction = ""
+            lastAnnouncement = ""
+            changed()
+            return
+        }
         guard previous == .listening, session.phase == .routing else { return }
         microphone(.off)
         transcript = VoiceSpeaker.spokenText(text)
@@ -158,8 +175,8 @@ final class VoiceBar {
         guard [.guiding, .planning, .acting].contains(session.phase) else { return }
         marks.clear()
         step = "Step \(index)" + (total.map { " of \($0)" } ?? "")
-        instruction = VoiceSpeaker.spokenText(text)
-        speakStatus("\(step). \(instruction)")
+        instruction = VoiceSpeaker.spokenText(text, limit: 16_384)
+        speakStatus("\(step). \(VoiceSpeaker.spokenText(instruction))")
     }
 
     /// No visual data is accepted until the coordinator validates the capture and its safe bounds.

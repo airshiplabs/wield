@@ -10,8 +10,7 @@ final class VoiceSpeaker {
 
     var isSpeaking: Bool { synthesizer?.isSpeaking == true }
 
-    static func spokenText(_ text: String) -> String {
-        let limit = 240
+    static func spokenText(_ text: String, limit: Int = 240) -> String {
         let clean = text.unicodeScalars.prefix(limit * 4).filter {
             $0.properties.isWhitespace || ($0.properties.generalCategory != .format && $0.properties.generalCategory != .control)
         }

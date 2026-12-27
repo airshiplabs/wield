@@ -15,6 +15,23 @@ enum VoiceUIProbe {
         return data
     }
 
+    private static func meterContrast(_ data: Data) throws -> CGFloat {
+        guard let bitmap = NSBitmapImageRep(data: data) else { throw ControlError("Missing meter") }
+        // Read the 25% fill and the track in the 400 pt passive bar, at any backing scale.
+        func luminance(at x: Int) throws -> CGFloat {
+            guard let color = bitmap.colorAt(x: x * bitmap.pixelsWide / 400, y: 28 * bitmap.pixelsWide / 400)?
+                .usingColorSpace(.sRGB) else { throw ControlError("Missing meter pixel") }
+            func linear(_ c: CGFloat) -> CGFloat {
+                c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent) +
+                0.0722 * linear(color.blueComponent)
+        }
+        let fill = try luminance(at: 105)
+        let track = try luminance(at: 125)
+        return (max(fill, track) + 0.05) / (min(fill, track) + 0.05)
+    }
+
     static func run(settings: Bool) async throws -> [String: Bool] {
         guard Headless.isOn, let screen = NSScreen.main else { throw ControlError("No screen") }
         if settings { return try await preferences() }
@@ -44,7 +61,12 @@ enum VoiceUIProbe {
         results["menu"] = menu.items.first?.title == "Guide · Listening"
         results["announce"] = announcements == ["Listening"]
         try await Task.sleep(for: .milliseconds(120))
-        _ = try picture(content, "listening")
+        for (style, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            panel.appearance = NSAppearance(named: style)
+            try await Task.sleep(for: .milliseconds(100))
+            let png = try picture(content, "listening-" + name)
+            results["meter-" + name] = try meterContrast(png) >= 3
+        }
         let reduced = NSHostingView(rootView: VoiceBarView(bar: bar, simulateReducedMotion: true))
         panel.contentView = reduced
         try await Task.sleep(for: .milliseconds(60))
@@ -53,6 +75,19 @@ enum VoiceUIProbe {
         try await Task.sleep(for: .milliseconds(60))
         let after = try picture(reduced, "static-high")
         results["motion"] = bar.level == 1 && before == after
+        let long = """
+            I want to keep the original document and save a separate copy of this report. \
+            Keep the chart and the footnotes together on one page, include the summary and \
+            the cover sheet, and use the same folder that we chose for last month’s file. \
+            The name of the new file should be
+            """
+        bar.partial(long + " Summer Edition", rms: 1)
+        try await Task.sleep(for: .milliseconds(100))
+        let firstEnding = try picture(reduced, "partial-first")
+        bar.partial(long + " Quarterly Export", rms: 1)
+        try await Task.sleep(for: .milliseconds(100))
+        let secondEnding = try picture(reduced, "partial-latest")
+        results["latest"] = bar.transcript.hasSuffix("Quarterly Export") && firstEnding != secondEnding
         bar.route("Show me how to export")
         bar.progress("Choose Export in the File menu.", index: 1, total: 2)
         bar.progress("Choose Export in the File menu.", index: 1, total: 2)
@@ -81,10 +116,21 @@ enum VoiceUIProbe {
             && !OwnWindows.isPointable(ownerPID: 1, ownPID: 1, layer: panel.level.rawValue)
         try await Task.sleep(for: .milliseconds(1100))
         results["expiry"] = bar.marks.windows.isEmpty && !overlay.isVisible
+        let instruction = """
+            Open the File menu and choose Export. In the dialog, select PDF and keep the current \
+            page size. Include the cover sheet, summary, charts and footnotes. Select the folder \
+            you used last month. Leave the original document in place. In the name field, enter \
+            Quarterly Export
+            """
+        bar.progress(instruction, index: 2, total: 2)
+        let compactHeight = panel.frame.height
         bar.review()
+        try await Task.sleep(for: .milliseconds(140))
+        _ = try picture(reduced, "guide-review")
+        results["fullGuide"] = bar.instruction == instruction && panel.frame.height > compactHeight
         let reviewing = panel.canBecomeKey
         bar.returnToApp()
-        results["review"] = reviewing && !panel.canBecomeKey && !panel.isKeyWindow
+        results["review"] = reviewing && !panel.canBecomeKey && !panel.isKeyWindow && panel.frame.height == compactHeight
         bar.marks.show(plan, capture: capture, bar: panel, preview: true) { true }
         NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
         results["drift"] = bar.marks.windows.isEmpty && bar.panel == nil
@@ -107,6 +153,10 @@ enum VoiceUIProbe {
         guard let second = bar.session.pendingApproval, let review = current.contentView else { return results }
         try await Task.sleep(for: .milliseconds(100))
         _ = try picture(review, "approval")
+        let armedFrame = current.frame
+        bar.review()
+        results["stationary"] = current.frame == armedFrame
+        bar.returnToApp()
         bar.verifyConsumption(first)
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
                                              timestamp: 2, windowNumber: current.windowNumber, context: nil,
@@ -125,9 +175,26 @@ enum VoiceUIProbe {
         bar.reviewUndo()
         results["undo"] = refused && bar.preview?.effect == .undo && approvals == 1
         guard let third = bar.session.pendingApproval else { return results }
-        bar.pause()
+        var stops = 0
+        bar.onStop = { stops += 1 }
+        bar.route("pause")
+        bar.route("background words")
+        bar.route("pause")
+        results["onePause"] = stops == 1 && bar.session.phase == .paused && menu.item(withTitle: "Pause")?.isHidden == true
         bar.verifyConsumption(third)
         results["pause"] = bar.session.pendingApproval == nil && approvals == 1 && bar.undoPreview == nil
+        bar.route("resume")
+        results["resume"] = bar.session.phase == .listening && menu.item(withTitle: "Pause")?.isHidden == false
+            && bar.instruction.isEmpty && bar.transcript.isEmpty && bar.step.isEmpty && bar.mic == .off
+        if bar.start(mode: .act), let active = bar.panel {
+            prepare()
+            let pending = bar.session.pendingApproval
+            bar.marks.show(plan, capture: capture, bar: active, preview: true) { true }
+            bar.marks.scrolled(in: active, bar: active)
+            results["scrollInside"] = pending != nil && bar.session.pendingApproval == pending && !bar.marks.windows.isEmpty
+            bar.marks.scrolled(in: nil, bar: active)
+            results["scrollOutside"] = bar.panel == nil && bar.session.pendingApproval == nil && bar.marks.windows.isEmpty
+        }
         if bar.start(mode: .act) {
             bar.route("Click")
             bar.requestApproval(.init(app: "TextEdit", change: "Click", effect: .click, expires: .now + .milliseconds(60)))

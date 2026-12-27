@@ -906,6 +906,15 @@ def voice_ui(evidence, name, checks):
 
 def voice_overlay(evidence):
     voice_ui(evidence, "voice_overlay", {
+        "onePause": "pausing once interrupts once despite stray speech",
+        "resume": "resume resets the menu and clears old instructions without restarting capture",
+        "scrollInside": "scrolling in the voice bar preserves preview marks and pending approval",
+        "scrollOutside": "scrolling outside the voice bar invalidates approval and marks",
+        "meter-light": "the passive light meter has at least 3:1 contrast",
+        "meter-dark": "the passive dark meter has at least 3:1 contrast",
+        "latest": "changing only the last words changes the visible listening transcript",
+        "fullGuide": "Review expands the bar and keeps the entire instruction beyond 240 characters",
+        "stationary": "opening Review leaves the armed approval frame unchanged",
         "motion": "Reduce Motion keeps the bar still across two different sound levels",
         "expired": "an expired approval pauses and removes the preview",
         "undo": "only a valid inverse opens an undo preview with no immediate approval",

@@ -24,6 +24,22 @@ import Testing
         #expect(api.contains("Return plain text only") && !api.contains("propose steps"))
     }
 
+    @Test func guidePrefersTheScreenPicture() throws {
+        let picture = ScreenPicture(png: Data("masked".utf8), pixelWidth: 10, pixelHeight: 10,
+                                    topLeftRect: CGRect(x: 0, y: 0, width: 10, height: 10), coverage: .wholeDisplay)
+        let original = Data("original".utf8)
+        let context = PointContext(appName: "Test", imagePNG: original, picture: picture)
+        var request = ChatRequest(guide: context, messages: [.init(role: .user, text: "Where?")])
+        #expect(request.screenshot == picture.png)
+        request.context?.imagePNG = nil
+        let body = try OpenAICompatibleConnection.requestBody(for: request, model: "test", acceptsImages: true)
+        let api = String(decoding: body, as: UTF8.self)
+        #expect(api.contains(picture.png.base64EncodedString()))
+        #expect(api.contains("wield_annotations") && !api.contains("wield_actions"))
+        request.context = PointContext(appName: "Test", imagePNG: original)
+        #expect(request.screenshot == original)
+    }
+
     @Test func onlyOneTrailingPlan() {
         let block = #"<wield_annotations>{"ttl":4,"annotations":[{"kind":"badge","point":[0,0],"label":"Go"}]}</wield_annotations>"#
         #expect(GuideReply("Ready " + block).plan?.ttl == 4)

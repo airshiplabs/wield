@@ -3,6 +3,7 @@ import WieldCore
 
 struct VoiceBarView: View {
     let bar: VoiceBar
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if WIELD_TEST_HOOKS
     var simulateReducedMotion = false
@@ -19,14 +20,21 @@ struct VoiceBarView: View {
                 Label(bar.mic.rawValue, systemImage: bar.mic == .off ? "mic.slash" : "mic.fill")
                     .fontWeight(.semibold)
                 if bar.mic == .listening && !staticMeter {
-                    ProgressView(value: Double(bar.level)).frame(width: 40).accessibilityHidden(true)
+                    Capsule()
+                        .fill(Color(.sRGB, white: 0.45, opacity: 1))
+                        .frame(width: 40, height: 6)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(scheme == .dark ? Color.white : .black)
+                                .frame(width: 40 * CGFloat(bar.level))
+                        }
+                        .accessibilityHidden(true)
                 }
                 Spacer()
-                Picker("Mode", selection: Binding(get: { bar.session.mode }, set: bar.switchMode)) {
-                    Text("Guide").tag(VoiceControlMode.guide).help("Just show me. You control the app.")
-                    Text("Act").tag(VoiceControlMode.act).help("Preview each change.")
+                Picker("Mode", selection: Binding(get: { bar.session.mode }, set: { bar.switchMode($0) })) {
+                    Text(bar.session.mode == .guide ? "✓ Guide" : "Guide").tag(VoiceControlMode.guide).help("Just show me. You control the app.")
+                    Text(bar.session.mode == .act ? "✓ Act" : "Act").tag(VoiceControlMode.act).help("Preview each change.")
                 }
-                .labelsHidden().pickerStyle(.segmented).frame(width: 128)
+                .labelsHidden().pickerStyle(.segmented).frame(width: 148)
                 .disabled(bar.session.phase == .acting)
             }
             .frame(height: 32)
@@ -41,11 +49,18 @@ struct VoiceBarView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack {
-                    Button("Cancel", action: bar.stop).focused($focus, equals: .cancel)
+                    Button("Cancel", action: { bar.stop() }).focused($focus, equals: .cancel)
                     ApprovalControl(bar: bar, id: id, effect: preview.effect).id(id).fixedSize()
                 }.controlSize(.large)
+            } else if bar.reviewing && bar.mic == .off {
+                ScrollView {
+                    Text(verbatim: bodyLine)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
                 Text(verbatim: bodyLine)
+                    .truncationMode(bar.mic == .listening ? .head : .tail)
                     .lineLimit(2, reservesSpace: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
@@ -74,10 +89,10 @@ struct VoiceBarView: View {
     }
 
     @ViewBuilder private var controls: some View {
-        if bar.reviewing { Button("Return to app", action: bar.returnToApp) }
-        if bar.undoPreview != nil { Button("Undo", action: bar.reviewUndo).help("Preview undo") }
-        Button("Pause", action: bar.pause).disabled(bar.session.phase == .paused)
-        Button("Stop", action: bar.stop).focused($focus, equals: .stop)
+        if bar.reviewing { Button("Return to app", action: { bar.returnToApp() }) }
+        if bar.undoPreview != nil { Button("Undo", action: { bar.reviewUndo() }).help("Preview undo") }
+        Button("Pause", action: { bar.pause() }).disabled(bar.session.phase == .paused)
+        Button("Stop", action: { bar.stop() }).focused($focus, equals: .stop)
     }
 }
 

@@ -120,6 +120,10 @@ final class VoiceAnnotations: NSObject {
         onDrift?()
     }
 
+    func scrolled(in window: NSWindow?, bar: VoiceBarPanel) {
+        if window !== bar { drift() }
+    }
+
     func clear() {
         expiry?.cancel()
         expiry = nil
@@ -167,7 +171,7 @@ final class VoiceAnnotations: NSObject {
                 let intersection = box.intersection(screen.frame)
                 return intersection.width * intersection.height
             }
-            guard let display = displays.max(by: { area($0) < area($1) }) else { continue }
+            guard let display = displays.max(by: { area($0) < area($1) }), area(display) > 0 else { continue }
             let target = box.intersection(display.frame)
             let width = ceil(label.size(withAttributes: [.font: AnnotationOverlayWindow.Mark.font]).width)
             for (text, size) in [(label, width + 40), ("", CGFloat(24))] {
@@ -192,7 +196,7 @@ final class VoiceAnnotations: NSObject {
                 self?.drift()
             }) { scroll.append(global) }
             if let local = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
-                self?.drift()
+                self?.scrolled(in: event.window, bar: bar)
                 return event
             }) { scroll.append(local) }
         }

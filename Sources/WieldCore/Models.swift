@@ -80,7 +80,13 @@ public struct ChatRequest: Sendable, Equatable {
         mode = .guide
     }
 
-    var screenshot: Data? { allowsActions ? context?.picture?.png : context?.imagePNG }
+    var screenshot: Data? {
+        switch mode {
+        case .ask: context?.imagePNG
+        case .guide: context?.picture?.png ?? context?.imagePNG
+        case .act: context?.picture?.png
+        }
+    }
 
     public init(context: PointContext?, messages: [ChatMessage], allowsActions: Bool = false) {
         mode = allowsActions ? .act : .ask

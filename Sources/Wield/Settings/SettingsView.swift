@@ -165,7 +165,7 @@ private struct HotKeyRecorder: View {
                 if monitor == nil { startRecording() } else { stopRecording() }
             }
         }
-        .onDisappear(perform: stopRecording)
+        .onDisappear(perform: { stopRecording() })
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             stopRecording()
         }
@@ -324,8 +324,8 @@ struct VoicePermissionRow: View {
     var body: some View {
         LabeledContent {
             switch status {
-            case .denied: Button("Open System Settings", action: permission.request)
-            case .notRequested: Button("Request Access", action: permission.request)
+            case .denied: Button("Open System Settings", action: { permission.request() })
+            case .notRequested: Button("Request Access", action: { permission.request() })
             case .allowed: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             case .restricted: Image(systemName: "lock")
             }
