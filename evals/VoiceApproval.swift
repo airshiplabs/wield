@@ -5,12 +5,15 @@ import Foundation
 @main
 enum VoiceApproval {
     typealias Event = VoiceSessionState.Event
+    typealias Interruption = (event: Event, phase: VoiceSessionState.Phase)
     typealias Approval = VoiceSessionState.ApprovalID
 
     static func main() {
-        let interruptions: [Event] = [
-            .stop, .physicalInput, .screenLocked, .sleep, .sensitiveApp, .targetChanged,
-            .utterance("Stop!"), .utterance("cancel"), .pause, .utterance("pause"), .fail,
+        let interruptions: [Interruption] = [
+            (.stop, .idle), (.physicalInput, .idle), (.screenLocked, .idle), (.sleep, .idle),
+            (.sensitiveApp, .idle), (.targetChanged, .idle), (.utterance("Stop!"), .idle),
+            (.utterance("cancel"), .idle), (.pause, .paused), (.utterance("pause"), .paused),
+            (.fail, .error),
         ]
         for first in interruptions {
             for second in interruptions {
@@ -20,7 +23,7 @@ enum VoiceApproval {
         print("Verified \(interruptions.count * interruptions.count) voice approval sequences")
     }
 
-    static func verify(_ interruptions: [Event]) {
+    static func verify(_ interruptions: [Interruption]) {
         func fail(_ reason: String, line: Int = #line) -> Never {
             print("FAIL VoiceApproval.swift:\(line) \(interruptions) — \(reason)")
             exit(1)
@@ -30,11 +33,13 @@ enum VoiceApproval {
         var expired: [Approval] = []
         for round in 0...interruptions.count {
             state.handle(.start)
+            guard state.phase == .listening else { fail("Start did not enter listening") }
             state.handle(.utterance("left half"))
             state.handle(.routed)
             state.handle(.requestApproval)
             guard let current = state.pendingApproval else { fail("Missing preview in round \(round)") }
 
+            guard !expired.contains(current) else { fail("Preview reused an expired approval") }
             for event in expired.map(Event.hardwareApproved) + [.utterance("approve"), .utterance("left half")] {
                 state.handle(event)
                 guard state.pendingApproval == current else { fail("\(event) changed the preview") }
@@ -49,11 +54,21 @@ enum VoiceApproval {
                 fail("The next step needs a fresh approval")
             }
             expired.append(pending)
-            state.handle(interruptions[round])
-            guard state.pendingApproval == nil && state.phase != .acting else { fail("Interruption kept approval") }
+            let (event, phase) = interruptions[round]
+            state.handle(event)
+            guard state.phase == phase && state.pendingApproval == nil else {
+                fail("Expected \(phase) without approval after \(event), got \(state.phase)")
+            }
             state.handle(.hardwareApproved(pending))
-            guard state.phase != .acting else { fail("Late approval acted") }
+            guard state.phase == phase else { fail("Late approval changed \(phase) to \(state.phase)") }
+
+            let expected = phase == .paused ? .listening : phase
+            var spoken = state
+            spoken.handle(.utterance("resume"))
             state.handle(.resume)
+            guard state.phase == expected && spoken.phase == expected else {
+                fail("Expected \(expected) on resume, got \(state.phase) directly and \(spoken.phase) by voice")
+            }
         }
     }
 }
