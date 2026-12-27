@@ -128,7 +128,7 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
-    private func focusedAppPID() -> pid_t? {
+    func focusedAppPID() -> pid_t? {
         #if WIELD_TEST_HOOKS
         if let fixture = Headless.fixturePID { return fixture }
         #endif
@@ -164,7 +164,7 @@ final class ElementReader: @unchecked Sendable {
         return nil
     }
 
-    private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: work()) }
         }
@@ -201,7 +201,7 @@ final class ElementReader: @unchecked Sendable {
         return describe(parent, pid: target.pid)
     }
 
-    private func frame(of element: AXUIElement) -> CGRect? {
+    func frame(of element: AXUIElement) -> CGRect? {
         var origin = CGPoint.zero
         var size = CGSize.zero
         guard
@@ -413,7 +413,7 @@ final class ElementReader: @unchecked Sendable {
     }
 
     // Recheck each time. A field can become secure between hover and capture.
-    private func canReadText(_ element: AXUIElement) -> Bool {
+    func canReadText(_ element: AXUIElement) -> Bool {
         var value: CFTypeRef?
         let subrole: SecureFieldGate.Subrole = switch AXUIElementCopyAttributeValue(
             element, kAXSubroleAttribute as CFString, &value
@@ -425,7 +425,7 @@ final class ElementReader: @unchecked Sendable {
         return SecureFieldGate.allowsText(subrole: subrole, role: string(element, kAXRoleAttribute))
     }
 
-    private func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+    func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
             return nil
@@ -456,11 +456,11 @@ final class ElementReader: @unchecked Sendable {
         return result
     }
 
-    private func string(_ element: AXUIElement, _ attribute: String) -> String? {
+    func string(_ element: AXUIElement, _ attribute: String) -> String? {
         copy(element, attribute) as? String
     }
 
-    private func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+    func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
         guard let value = copy(element, attribute), CFGetTypeID(value) == AXUIElementGetTypeID() else {
             return nil
         }
@@ -554,7 +554,7 @@ extension ElementReader {
         return ActCapture(context: context, pid: target.pid, app: app, edit: edit, controls: scan.targets)
     }
 
-    private func allowedApp(for node: AXUIElement, pid: pid_t) -> NSRunningApplication? {
+    func allowedApp(for node: AXUIElement, pid: pid_t) -> NSRunningApplication? {
         #if WIELD_TEST_HOOKS
         if let fixture = Headless.fixturePID, pid != fixture { return nil }
         #endif
@@ -679,7 +679,7 @@ extension ElementReader {
 
     /// Metadata and text are separate calls. No value can be requested in
     /// the call that determines whether this element is secure.
-    private func read(_ node: AXUIElement, _ attribute: String) -> AttributeRead<CFTypeRef> {
+    func read(_ node: AXUIElement, _ attribute: String) -> AttributeRead<CFTypeRef> {
         dispatchPrecondition(condition: .onQueue(queue))
         if attribute != kAXRoleAttribute && attribute != kAXParentAttribute && attribute != kAXChildrenAttribute {
             guard canReadText(node) else { return .failed }
@@ -716,7 +716,7 @@ extension ElementReader {
         }
     }
 
-    private static func kind(ofRole role: String) -> PointControl.Kind? {
+    static func kind(ofRole role: String) -> PointControl.Kind? {
         switch role {
         case kAXButtonRole: .button
         case linkRole: .link

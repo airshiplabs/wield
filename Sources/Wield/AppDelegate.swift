@@ -330,6 +330,9 @@ extension AppDelegate {
 
         let name = try text("command")
         switch name {
+        case "verify-grounding":
+            guard let pid = pid_t(exactly: try number("pid")) else { throw ControlError("Invalid fixture pid") }
+            return try await GroundingProbe.fixture(reader: reader, pid: pid, fieldCenter: point("x", "y"))
         case "state":
             return state
         case "key":

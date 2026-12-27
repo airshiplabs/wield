@@ -36,6 +36,17 @@ final class ChangingField: NSTextField {
     }
 }
 
+final class PaintedLabel: NSView {
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.white.setFill()
+        bounds.fill()
+        ("Forest Trail" as NSString).draw(at: CGPoint(x: 18, y: 12),
+            withAttributes: [.font: NSFont.systemFont(ofSize: 34, weight: .medium), .foregroundColor: NSColor.black])
+    }
+}
+
 final class Canvas: NSView {
     static let colour = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
 
@@ -73,7 +84,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private let window = NSWindow(
         contentRect: CGRect(origin: .zero, size: Fixture.contentSize),
-        styleMask: [.titled],
+        styleMask: [.titled, .resizable],
         backing: .buffered,
         defer: false
     )
@@ -85,6 +96,13 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let password = PasswordField()
     private let changing = ChangingField(string: "Visible before switching")
     private let secureSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+    private var menuPressed = false
+
+    @objc private func markFixture() {
+        menuPressed = true
+        writeFrames()
+    }
+
     private var timesResignedActive = 0
 
     init(framesURL: URL, headless: Bool) {
@@ -110,7 +128,23 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         password.stringValue = ChangingField.probe
         changing.frame = CGRect(x: 64, y: 514, width: 240, height: 26)
         changing.setAccessibilitySubrole(.searchField)
-        [label, button, scroll, canvas, plain, password, changing].forEach(content.addSubview)
+        let painted = PaintedLabel(frame: CGRect(x: 64, y: 570, width: 420, height: 74))
+        [label, button, scroll, canvas, plain, password, changing, painted].forEach(content.addSubview)
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "WieldFixture", action: nil, keyEquivalent: "").submenu = NSMenu(title: "WieldFixture")
+        let tools = NSMenu(title: "Tools")
+        tools.addItem(withTitle: "First Marker", action: #selector(markFixture), keyEquivalent: "").target = self
+        var nested = tools
+        for level in 1...16 {
+            let child = NSMenu(title: "Level \(level)")
+            nested.addItem(withTitle: child.title, action: nil, keyEquivalent: "").submenu = child
+            nested = child
+        }
+        nested.addItem(withTitle: "Deep Marker", action: #selector(markFixture), keyEquivalent: "").target = self
+        tools.addItem(withTitle: "Fixture Marker", action: #selector(markFixture), keyEquivalent: "k").target = self
+        menu.addItem(withTitle: "Tools", action: nil, keyEquivalent: "").submenu = tools
+        NSApp.mainMenu = menu
 
         changing.onSecureRead = { [framesURL] in
             do {
@@ -146,6 +180,10 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         DispatchQueue.main.async { self.writeFrames() }
     }
 
+    func windowDidResize(_ notification: Notification) {
+        writeFrames()
+    }
+
     func windowDidMove(_ notification: Notification) {
         writeFrames()
     }
@@ -163,6 +201,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let frames: [String: Any] = [
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "active": NSApp.isActive,
+            "menuPressed": menuPressed,
             "timesResignedActive": timesResignedActive,
             "window": json(topLeft(window.frame)),
             "label": element(screenFrame(of: label), text: Self.labelText),
