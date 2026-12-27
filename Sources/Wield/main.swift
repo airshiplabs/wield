@@ -1,5 +1,19 @@
 import AppKit
 
+#if WIELD_TEST_HOOKS
+if Headless.isOn && CommandLine.arguments.contains("--verify-voice-audio") {
+    Task { @MainActor in
+        do {
+            let observations = try await VoiceAudioProbe.run()
+            FileHandle.standardOutput.write(try JSONEncoder().encode(observations))
+            exit(0)
+        } catch { exit(1) }
+    }
+    RunLoop.main.run()
+    exit(1)
+}
+#endif
+
 let application = NSApplication.shared
 let appDelegate = AppDelegate()
 application.delegate = appDelegate

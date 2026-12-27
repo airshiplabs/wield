@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Dictation now requires on-device speech recognition and stops when you
+  lock your Mac, switch users or put it to sleep. Wield warns you when
+  echo cancellation is unavailable.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

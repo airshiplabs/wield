@@ -62,26 +62,37 @@ final class HotKeyCenter {
 
     static let shared = HotKeyCenter()
 
-    private static let signature: OSType = 0x5448_5741
-    private var actions: [UInt32: () -> Void] = [:]
+    nonisolated private static let signature: OSType = 0x5448_5741
+    private struct Binding {
+        let combo: KeyCombo
+        let press: () -> Void
+        let release: (() -> Void)?
+        let lost: (() -> Void)?
+    }
+
+    private var bindings: [UInt32: Binding] = [:]
+    private var held: [UInt32: Task<Void, Never>] = [:]
     private var references: [UInt32: EventHotKeyRef] = [:]
     private var nextID: UInt32 = 1
-    #if WIELD_TEST_HOOKS
-    private var combos: [UInt32: KeyCombo] = [:]
-    #endif
     private var handlerInstalled = false
 
     func register(_ combo: KeyCombo, action: @escaping () -> Void) throws -> Token {
+        try register(combo, onPress: action, onRelease: nil)
+    }
+
+    func register(_ combo: KeyCombo, onPress: @escaping () -> Void, onRelease: (() -> Void)?,
+                  onLostRelease: (() -> Void)? = nil) throws -> Token {
+        let binding = Binding(combo: combo, press: onPress, release: onRelease, lost: onLostRelease)
         let id = nextID
         nextID += 1
         #if WIELD_TEST_HOOKS
         if Headless.isOn {
-            combos[id] = combo
-            actions[id] = action
+            bindings[id] = binding
             return Token(id: id)
         }
         #endif
-        installHandlerIfNeeded()
+        let installation = installHandlerIfNeeded()
+        guard installation == noErr else { throw HotKeyError(combo: combo, status: installation) }
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(
             combo.keyCode,
@@ -95,7 +106,7 @@ final class HotKeyCenter {
             throw HotKeyError(combo: combo, status: status)
         }
         references[id] = reference
-        actions[id] = action
+        bindings[id] = binding
         return Token(id: id)
     }
 
@@ -103,24 +114,54 @@ final class HotKeyCenter {
         if let reference = references.removeValue(forKey: token.id) {
             UnregisterEventHotKey(reference)
         }
-        actions[token.id] = nil
+        release(token.id, lost: true)
+        bindings[token.id] = nil
+    }
+
+    private func release(_ id: UInt32, lost: Bool) {
+        guard let task = held.removeValue(forKey: id), let binding = bindings[id] else { return }
+        task.cancel()
+        if lost, let cancel = binding.lost { cancel() } else { binding.release?() }
+    }
+
+    private func fire(_ id: UInt32, down: Bool) {
+        guard let binding = bindings[id] else { return }
+        guard down else { release(id, lost: false); return }
+        guard held[id] == nil else { return }
+        if binding.release != nil {
+            held[id] = Task { [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+                    guard let self else { return }
+                    if !self.isDown(binding.combo) {
+                        self.release(id, lost: true)
+                        return
+                    }
+                }
+            }
+        }
+        if binding.combo == .escape { VoiceSpeaker.shared.stop() }
+        binding.press()
+    }
+
+    #if WIELD_TEST_HOOKS
+    var simulatedKeys: Set<UInt32> = []
+    #endif
+
+    private func isDown(_ combo: KeyCombo) -> Bool {
         #if WIELD_TEST_HOOKS
-        combos[token.id] = nil
+        if Headless.isOn { return simulatedKeys.contains(combo.keyCode) }
         #endif
+        guard let key = CGKeyCode(exactly: combo.keyCode) else { return false }
+        return CGEventSource.keyState(.combinedSessionState, key: key)
     }
 
-    fileprivate func fire(_ id: UInt32) {
-        actions[id]?()
-    }
-
-    private func installHandlerIfNeeded() {
-        guard !handlerInstalled else { return }
-        handlerInstalled = true
-        var eventType = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
-        InstallEventHandler(
+    private func installHandlerIfNeeded() -> OSStatus {
+        guard !handlerInstalled else { return noErr }
+        var types = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
+        let status = InstallEventHandler(
             GetApplicationEventTarget(),
             { _, event, _ in
                 var hotKeyID = EventHotKeyID()
@@ -135,14 +176,18 @@ final class HotKeyCenter {
                 )
                 guard status == noErr else { return status }
                 let id = hotKeyID.id
-                MainActor.assumeIsolated { HotKeyCenter.shared.fire(id) }
+                guard hotKeyID.signature == HotKeyCenter.signature else { return OSStatus(eventNotHandledErr) }
+                let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+                MainActor.assumeIsolated { HotKeyCenter.shared.fire(id, down: down) }
                 return noErr
             },
-            1,
-            &eventType,
+            types.count,
+            &types,
             nil,
             nil
         )
+        handlerInstalled = status == noErr
+        return status
     }
 }
 
@@ -156,11 +201,18 @@ extension HotKeyCenter {
             (.control, controlKey), (.option, optionKey), (.shift, shiftKey), (.command, cmdKey),
         ]
         let pressed = modifiers.filter { event.modifierFlags.contains($0.0) }.reduce(0) { $0 | $1.1 }
-        let match = combos.first {
-            $0.value.keyCode == UInt32(event.keyCode) && $0.value.carbonModifiers == UInt32(pressed)
+        let code = UInt32(event.keyCode)
+        if event.type == .keyUp, let id = held.keys.first(where: { bindings[$0]?.combo.keyCode == code }) {
+            simulatedKeys.remove(code)
+            fire(id, down: false)
+            return true
+        }
+        let match = bindings.first {
+            $0.value.combo.keyCode == code && $0.value.combo.carbonModifiers == UInt32(pressed)
         }
         guard let match else { return false }
-        if event.type == .keyDown { fire(match.key) }
+        if event.type == .keyDown { simulatedKeys.insert(code) } else { simulatedKeys.remove(code) }
+        fire(match.key, down: event.type == .keyDown)
         return true
     }
 }

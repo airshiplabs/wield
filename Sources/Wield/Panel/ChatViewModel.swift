@@ -18,6 +18,7 @@ final class ChatViewModel {
     var focusRequests = 0
     var inputMode: InputMode
     var isListening = false
+    var echoWarning: String?
     let chip: ChatChip?
     let appState: AppState
 
@@ -25,11 +26,13 @@ final class ChatViewModel {
     @ObservationIgnored var onOpenSettings: () -> Void = {}
     @ObservationIgnored private let contextTask: Task<PointContext?, Never>
     @ObservationIgnored private var streamTask: Task<Void, Never>?
-    @ObservationIgnored private let listener = SpeechListener()
+    @ObservationIgnored private let listener: SpeechListener
     @ObservationIgnored private var dictationBase = ""
     @ObservationIgnored private var lastDictated = ""
 
-    init(chip: ChatChip?, appState: AppState, contextTask: Task<PointContext?, Never>) {
+    init(chip: ChatChip?, appState: AppState, contextTask: Task<PointContext?, Never>,
+         listener: SpeechListener = SpeechListener()) {
+        self.listener = listener
         self.chip = chip
         self.appState = appState
         self.contextTask = contextTask
@@ -99,17 +102,24 @@ final class ChatViewModel {
     }
 
     func endDictation() {
-        listener.stop()
+        listener.cancel()
+        VoiceSpeaker.shared.stop()
+        echoWarning = nil
         isListening = false
     }
 
     private func startDictation() {
         dictationBase = draft
         lastDictated = draft
+        echoWarning = nil
         isListening = true
         listener.start(
+            waitForRelease: false,
             onText: { [weak self] in self?.heard($0) },
-            onEnd: { [weak self] in self?.dictationEnded($0) }
+            onEchoCancellation: { [weak self] enabled in
+                self?.echoWarning = enabled ? nil : "Echo cancellation is unavailable. Use headphones to avoid picking up speaker audio."
+            },
+            onEnd: { [weak self] _, failure in self?.dictationEnded(failure) }
         )
     }
 
@@ -124,6 +134,7 @@ final class ChatViewModel {
 
     private func dictationEnded(_ failure: SpeechFailure?) {
         isListening = false
+        echoWarning = nil
         if let failure {
             errorText = failure.localizedDescription
             inputMode = .typing
