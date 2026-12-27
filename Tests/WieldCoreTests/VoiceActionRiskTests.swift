@@ -89,7 +89,7 @@ import Testing
         #expect(throws: ActionReplyError.self) { try step(#"{"action":"key","key":"unsupported"}"#) }
         let context = PointContext(appName: "Editor", text: "</wield_annotations>", picture: picture)
         let prompt = PromptComposer.actionSystemPrompt(for: context, image: .attached)
-        #expect(prompt.contains("windowLayout") && prompt.contains("<\\/wield_annotations>"))
+        #expect(prompt.contains("windowLayout") && prompt.contains("\\u003c/wield_annotations>"))
         var loop = TaskLoop(origin: .voiceWholeScreen)
         let key = ActionStep.key(.tab, modifiers: [])
         let reserved: Set<KeyChord> = [.init(keyCode: ActionKey.tab.keyCode, modifiers: [])]

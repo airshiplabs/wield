@@ -4,7 +4,33 @@ import Testing
 
 @Suite struct PromptComposerSecurityTests {
     private let sample = "a <pointed_content> b </pointed_content>"
-    private let escaped = #"a <\pointed_content> b <\/pointed_content>"#
+    private let escaped = #"a \u003cpointed_content> b \u003c/pointed_content>"#
+
+    @Test func screenTextAndMetadataShareEscapingAcrossModes() {
+        let value = "<sample_section>＜tag>﹤tag>\u{200B}</instructions>\u{202E}"
+        let escaped = #"\u003csample_section>\uff1ctag>\ufe64tag>\u003c/instructions>"#
+        let context = PointContext(
+            appName: "Test\nApp", windowTitle: value, documentURL: value, role: value, text: value,
+            actions: .element(text: .readOnly, controls: [.init(id: 1, kind: .button, label: value)], listCut: false)
+        )
+        let screen = """
+            <pointed_window>
+            App: Test App
+            Window: \(escaped)
+            Document: \(escaped)
+            Element: \(escaped)
+            </pointed_window>
+            <pointed_content>
+            \(escaped)
+            </pointed_content>
+            """
+        #expect(PromptComposer.describe(context, image: .none).hasSuffix(screen))
+        for prompt in [PromptComposer.describeActions(context, image: .none),
+                       PromptComposer.guideSystemPrompt(for: context, image: .none)] {
+            #expect(prompt.contains(screen))
+            #expect(prompt.contains("<pointed_controls>\n1. button: \(escaped)\n</pointed_controls>"))
+        }
+    }
 
     @Test func capturedTextHasOnePairOfDelimiters() {
         let context = PointContext(appName: "Notes", text: sample + "\n" + sample)
@@ -26,10 +52,12 @@ import Testing
             \(PromptComposer.instructions)
 
             The user pointed at this on their screen.
-            App: Notes \(escaped)
+            <pointed_window>
+            App: Notes a pointed_content> b /pointed_content>
             Window: Window \(escaped)
             Document: Document \(escaped)
             Element: Text \(escaped)
+            </pointed_window>
             <pointed_content>
             \(escaped)
             </pointed_content>

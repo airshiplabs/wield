@@ -10,12 +10,13 @@ import Testing
 
     private func connection(
         _ command: String,
-        format: CommandConnection.OutputFormat = .text
+        format: CommandConnection.OutputFormat = .text,
+        environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> CommandConnection {
         CommandConnection(
             command: command,
             format: format,
-            environment: ProcessInfo.processInfo.environment,
+            environment: environment,
             workingDirectory: FileManager.default.temporaryDirectory
                 .appendingPathComponent("wield-tests-\(UUID().uuidString)")
         )
@@ -32,6 +33,19 @@ import Testing
     @Test func promptArrivesOnStdinAndStdoutIsTheReply() async throws {
         let output = try await collect(connection("cat"), request)
         #expect(output == PromptComposer.transcript(for: request, imagePath: nil))
+    }
+
+    @Test func commandReceivesOnlyItsOwnWieldVariables() async throws {
+        let command = "/usr/bin/env"
+        let environment = [
+            "PATH": "/usr/bin:/bin", "WIELD_COMMAND": "old", "WIELD_IMAGE": "old.png",
+            "WIELD_MCP_TOKEN": "sample", "WIELD_MCP_TOKEN_FILE": "sample.txt",
+            "WIELD_MCP_OTHER": "sample", "WIELD_VERIFY_SCENARIO": "example",
+        ]
+        let output = try await collect(connection(command, environment: environment), request)
+        let lines = output.split(separator: "\n")
+        #expect(lines.contains("PATH=/usr/bin:/bin"))
+        #expect(lines.filter { $0.hasPrefix("WIELD_") } == ["WIELD_COMMAND=/usr/bin/env"])
     }
 
     @Test func nonZeroExitThrowsStatusAndStderr() async {

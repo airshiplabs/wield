@@ -12,7 +12,7 @@ import Testing
         #expect(!request.allowsActions)
         let transcript = PromptComposer.transcript(for: request, imagePath: tag)
         #expect(transcript.components(separatedBy: tag).count == 2)
-        #expect(transcript.components(separatedBy: "<\\/wield_annotations>").count == 8)
+        #expect(transcript.components(separatedBy: "\\u003c/wield_annotations>").count == 8)
         #expect(transcript.contains("\n  Assistant: "))
         #expect(!transcript.contains("<wield_actions>"))
         #expect(GuideReply(transcript.components(separatedBy: tag)[0] + tag).plan != nil)
@@ -20,7 +20,7 @@ import Testing
         let api = String(decoding: body, as: UTF8.self)
         let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         let messages = try #require(payload["messages"] as? [[String: String]])
-        #expect(messages.last?["content"]?.contains("<\\/wield_annotations>") == true)
+        #expect(messages.last?["content"]?.contains("\\u003c/wield_annotations>") == true)
         #expect(api.contains("Return plain text only") && !api.contains("propose steps"))
     }
 

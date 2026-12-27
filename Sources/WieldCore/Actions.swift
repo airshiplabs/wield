@@ -247,8 +247,7 @@ public enum ActionReply {
     private static let stepLimit = 10
     private static let noContextReason = "you did not point at anything. Point at the element first"
 
-    /// The reply as the chat bubble shows it: every block removed, with a code fence line
-    /// directly around it, and everything from an open tag that has no close tag yet.
+    /// Hide action blocks, their fence lines and any unfinished block from the bubble.
     public static func visibleText(_ reply: String) -> String {
         var visible = ""
         var rest = reply[...]
@@ -266,9 +265,7 @@ public enum ActionReply {
         !visibleText(reply).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The steps the reply proposes, checked against what Wield can act on. A reply with no
-    /// list, or an empty list, finishes the task with no steps. `picture` is the screenshot the
-    /// request carried, which a coordinate step's pixels refer to.
+    /// No list or an empty list finishes the task. Coordinate steps use the request's screenshot.
     public static func plan(in reply: String, scope: ActionScope?, picture: ScreenPicture?, origin: TaskOrigin = .pointed) throws -> ActionPlan {
         guard let body = try blockBody(in: reply) else { return finished }
         var entries = try decode(body)
@@ -451,9 +448,13 @@ public enum ActionReply {
 
     private static func blockBody(in reply: String) throws -> Substring? {
         guard let open = reply.range(of: openTag) else { return nil }
-        guard reply[open.upperBound...].range(of: openTag) == nil else { throw ActionReplyError.moreThanOneList }
-        guard let close = reply[open.upperBound...].range(of: closeTag) else { throw ActionReplyError.unfinished }
-        return reply[open.upperBound..<close.lowerBound]
+        let rest = reply[open.upperBound...]
+        guard !rest.contains(openTag) else { throw ActionReplyError.moreThanOneList }
+        guard let close = rest.range(of: closeTag) else { throw ActionReplyError.unfinished }
+        guard withoutLeadingFence(rest[close.upperBound...]).allSatisfy(\.isWhitespace) else {
+            throw ActionReplyError.malformed("the action list must end the reply")
+        }
+        return rest[..<close.lowerBound]
     }
 
     private static func decode(_ body: Substring) throws -> [[String: Any]] {
@@ -481,10 +482,10 @@ public enum ActionReply {
     }
 
     private static func withoutLeadingFence(_ text: Substring) -> Substring {
-        let start = text.firstIndex { !$0.isWhitespace } ?? text.endIndex
-        let lineEnd = text[start...].firstIndex(where: \.isNewline) ?? text.endIndex
-        guard text[start..<lineEnd].trimmingCharacters(in: .whitespaces) == fence else { return text }
-        return text[lineEnd...]
+        let line = text.drop(while: \.isWhitespace)
+        guard line.hasPrefix(fence), text[..<line.startIndex].contains(where: \.isNewline) else { return text }
+        let tail = line.dropFirst(fence.count).drop { $0.isWhitespace && !$0.isNewline }
+        return tail.first?.isNewline == false ? text : tail
     }
 }
 

@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Wield accepts an action list only at the end of a reply.
+- Command connections omit Wield's MCP and verification variables.
 - About Wield now shows its full title and update button, including the
   available version.
 
