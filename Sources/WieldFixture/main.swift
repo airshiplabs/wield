@@ -47,9 +47,9 @@ final class PaintedLabel: NSView {
     }
 }
 
-/// Expose the menu while closed so headless verification never opens a
-/// modal menu on the user's desktop.
-final class FixtureChoice: NSPopUpButton {
+/// The cell owns the AXPopUpButton role and value. Expose its closed menu
+/// here so the button stays in the tree and the fixture never opens a modal menu.
+final class FixtureChoiceCell: NSPopUpButtonCell {
     override func accessibilityChildren() -> [Any]? { menu.map { [$0] } }
 }
 
@@ -100,7 +100,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let canvas = Canvas()
     private let plain = NSTextField(string: "Ordinary field")
     private let subject = NSTextField(string: "Draft subject")
-    private let choice = FixtureChoice()
+    private let choice = NSPopUpButton()
     private let details = NSButton(checkboxWithTitle: "Show details", target: nil, action: nil)
     private let password = PasswordField()
     private let changing = ChangingField(string: "Visible before switching")
@@ -138,6 +138,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         subject.frame = CGRect(x: 336, y: 514, width: 240, height: 26)
         subject.setAccessibilityLabel("Subject")
         content.addSubview(subject)
+        choice.cell = FixtureChoiceCell(textCell: "", pullsDown: false)
         choice.frame = CGRect(x: 64, y: 664, width: 200, height: 28)
         for title in ["Blue", "Green"] {
             let item = NSMenuItem(title: title, action: #selector(choose), keyEquivalent: "")

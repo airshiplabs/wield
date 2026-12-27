@@ -1194,7 +1194,7 @@ extension ElementReader {
     func mutate(_ mutation: Mutation, step: ActionStep, target: ActTarget, view: MCPWindow,
                 authorized: @escaping @Sendable () -> Bool) async -> Bool {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
-        return await withTaskCancellationHandler {
+        let applied = await withTaskCancellationHandler {
             await onQueue {
                 let node = target.element.element
                 let stopped = {
@@ -1218,7 +1218,7 @@ extension ElementReader {
                     return self.write(text, in: node, edit: edit, stopped: stopped) == .done(via: .accessibility)
                 case let .select(option):
                     guard target.description.kind == .popUpButton else { return false }
-                    return self.choose(option, in: node, view: view, stopped: stopped)
+                    return self.pressMenuItem(option, in: node, view: view, stopped: stopped)
                 case .click:
                     guard let kind = target.description.kind, kind != .popUpButton, kind != .menuButton,
                           !kind.takesText else { return false }
@@ -1238,9 +1238,26 @@ extension ElementReader {
         } onCancel: {
             cancelled.withLock { $0 = true }
         }
+        guard applied, case let .select(option) = mutation else { return applied }
+        // AppKit can deliver the menu action on the next run loop. Only repeat
+        // the read, and stop if the control, window or authorization is lost.
+        let result = await Reread.untilMatch(
+            attempts: 5,
+            read: { () async -> String? in
+                await self.onQueue {
+                    guard authorized(), self.matchesWindow(target, view),
+                          self.string(target.element.element, kAXRoleAttribute) == kAXPopUpButtonRole else { return nil }
+                    return self.state(target.element.element)
+                }
+            },
+            matches: { $0 == option }, stops: { $0 == nil }, isCancelled: { Task.isCancelled },
+            pause: { try? await Task.sleep(for: .milliseconds(50)) }
+        )
+        guard case .matched = result else { return false }
+        return !Task.isCancelled && authorized()
     }
 
-    private func choose(_ option: String, in popup: AXUIElement, view: MCPWindow, stopped: () -> Bool) -> Bool {
+    private func pressMenuItem(_ option: String, in popup: AXUIElement, view: MCPWindow, stopped: () -> Bool) -> Bool {
         func menu() -> AXUIElement? {
             children(of: popup).first { string($0, kAXRoleAttribute) == kAXMenuRole && canReadText($0) }
         }
@@ -1263,8 +1280,7 @@ extension ElementReader {
             return title as? String == option
         }
         guard matches.count == 1, let item = matches.first, !stopped(),
-              canReadText(popup), canReadText(item), string(item, kAXTitleAttribute) == option,
-              AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else { return false }
-        return state(popup) == option
+              canReadText(popup), canReadText(item), string(item, kAXTitleAttribute) == option else { return false }
+        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
     }
 }
