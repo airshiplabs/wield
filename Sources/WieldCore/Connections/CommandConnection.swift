@@ -97,7 +97,9 @@ private final class Run: @unchecked Sendable {
         let stdin = Pipe()
         let stdout = Pipe()
         let stderr = Pipe()
-        var environment = connection.environment
+        var environment = connection.environment.filter { key, _ in
+            !key.hasPrefix("WIELD_MCP_") && !key.hasPrefix("WIELD_VERIFY_")
+        }
         environment["WIELD_COMMAND"] = connection.command
         environment["WIELD_IMAGE"] = imagePath
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
