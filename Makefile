@@ -22,6 +22,7 @@ verify-app:
 	scripts/verify/build.sh
 	python3 scripts/verify/voice_audio.py
 	scripts/verify/app.py
+	env -u WIELD_TAKE_DESKTOP scripts/verify/mcp.py
 
 verify-site:
 	scripts/verify/site.py

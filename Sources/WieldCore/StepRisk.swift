@@ -239,7 +239,7 @@ public enum StepRisk {
     /// word in `outcomes` does, so "Yes, delete it" can delete something.
     private static let confirmations: [(outcome: String, entries: [Entry])] = [
         ("confirm something",
-         ["confirm", "ok", "yes", "allow", "accept", "agree", "proceed", "execute", "finalize"].map(Entry.prefix)
+         ["confirm", "authorize", "authorise", "ok", "yes", "allow", "accept", "agree", "proceed", "execute", "finalize"].map(Entry.prefix)
             + ["continue", "next", "done"].map { Entry.word($0) }),
     ]
 

@@ -47,6 +47,12 @@ final class PaintedLabel: NSView {
     }
 }
 
+/// Expose the menu while closed so headless verification never opens a
+/// modal menu on the user's desktop.
+final class FixtureChoice: NSPopUpButton {
+    override func accessibilityChildren() -> [Any]? { menu.map { [$0] } }
+}
+
 final class Canvas: NSView {
     static let colour = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
 
@@ -93,6 +99,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let scroll = NSTextView.scrollableTextView()
     private let canvas = Canvas()
     private let plain = NSTextField(string: "Ordinary field")
+    private let choice = FixtureChoice()
+    private let details = NSButton(checkboxWithTitle: "Show details", target: nil, action: nil)
     private let password = PasswordField()
     private let changing = ChangingField(string: "Visible before switching")
     private let secureSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
@@ -124,6 +132,20 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         textView.string = Self.paragraphs.joined(separator: "\n")
         canvas.frame = CGRect(x: 64, y: 308, width: 512, height: 148)
         plain.frame = CGRect(x: 64, y: 472, width: 240, height: 26)
+        plain.setAccessibilityLabel("Subject")
+        choice.frame = CGRect(x: 64, y: 664, width: 200, height: 28)
+        for title in ["Blue", "Green"] {
+            let item = NSMenuItem(title: title, action: #selector(choose), keyEquivalent: "")
+            item.target = self
+            choice.menu?.addItem(item)
+        }
+        choice.selectItem(at: 0)
+        details.frame = CGRect(x: 336, y: 664, width: 200, height: 28)
+        for control in [choice, details] {
+            control.target = self
+            control.action = #selector(recordChange)
+            content.addSubview(control)
+        }
         password.frame = CGRect(x: 336, y: 472, width: 240, height: 26)
         password.stringValue = ChangingField.probe
         changing.frame = CGRect(x: 64, y: 514, width: 240, height: 26)
@@ -197,6 +219,13 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         writeFrames()
     }
 
+    @objc private func choose(_ sender: NSMenuItem) {
+        choice.select(sender)
+        writeFrames()
+    }
+
+    @objc private func recordChange() { writeFrames() }
+
     private func writeFrames() {
         let frames: [String: Any] = [
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
@@ -212,6 +241,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "plain": element(screenFrame(of: plain), text: plain.stringValue),
             "password": element(screenFrame(of: password), text: ""),
             "changing": element(screenFrame(of: changing), text: changing.stringValue),
+            "choice": choice.titleOfSelectedItem ?? "",
+            "details": details.state == .on,
             "secure": changing.accessibilitySubrole() == .secureTextField,
             "canvas": element(screenFrame(of: canvas), text: ""),
         ]

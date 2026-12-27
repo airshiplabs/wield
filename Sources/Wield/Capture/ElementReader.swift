@@ -572,13 +572,13 @@ extension ElementReader {
         var cut = false
     }
 
-    private func scanControls(from root: AXUIElement, app: NSRunningApplication) -> ControlScan {
+    private func scanControls(from root: AXUIElement, app: NSRunningApplication, limit: Int = controlLimit) -> ControlScan {
         let started = ContinuousClock.now
         var scan = ControlScan()
         var pending = [root]
         var visited = 0
         while let node = pending.popLast() {
-            guard scan.controls.count < Self.controlLimit, visited < Self.scanNodeLimit,
+            guard scan.controls.count < limit, visited < Self.scanNodeLimit,
                   ContinuousClock.now - started < Self.scanTimeBudget else {
                 scan.cut = true
                 break
@@ -1098,5 +1098,154 @@ extension ElementReader {
         } catch {
             return .failed(reason: error.reason)
         }
+    }
+}
+
+// MARK: - MCP window and registered controls
+
+struct MCPWindow: Sendable {
+    let capture: ActCapture
+    let bundle: String
+    let bounds: CGRect
+    let controls: [PointControl]
+    let cut: Bool
+    fileprivate let window: AXElementBox
+}
+
+extension ElementReader {
+    private func frontWindow(pid: pid_t) -> AXUIElement? {
+        guard focusedAppPID() == pid else { return nil }
+        let app = appElement(for: pid)
+        #if WIELD_TEST_HOOKS
+        if Headless.fixturePID == pid {
+            return (copy(app, kAXWindowsAttribute) as? [AXUIElement])?.first
+        }
+        #endif
+        return element(app, kAXFocusedWindowAttribute)
+    }
+
+    private func current(_ view: MCPWindow) -> Bool {
+        guard !view.capture.app.isTerminated, let window = frontWindow(pid: view.capture.pid),
+              CFEqual(window, view.window.element), frame(of: window) == view.bounds,
+              allowedApp(for: window, pid: view.capture.pid) == view.capture.app else { return false }
+        return true
+    }
+
+    func stillFront(_ view: MCPWindow) async -> Bool {
+        await onQueue { self.current(view) }
+    }
+
+    func mcpWindow(pid: pid_t, bundle: String, title: String?, limit: Int) async -> MCPWindow? {
+        await onQueue {
+            guard let window = self.frontWindow(pid: pid),
+                  let app = self.allowedApp(for: window, pid: pid), app.bundleIdentifier == bundle,
+                  let name = app.localizedName, self.canReadText(window),
+                  let bounds = self.frame(of: window), Screenshotter.validWindowBounds(bounds) else { return nil }
+            let actual = self.string(window, kAXTitleAttribute)
+            guard title == nil || title == actual else { return nil }
+            let scan = self.scanControls(from: window, app: app, limit: limit)
+            let context = PointContext(appName: name, windowTitle: actual,
+                actions: .element(text: .readOnly, controls: scan.controls, listCut: scan.cut))
+            let capture = ActCapture(context: context, pid: pid, app: app, edit: nil, controls: scan.targets)
+            let view = MCPWindow(capture: capture, bundle: bundle, bounds: bounds,
+                                 controls: scan.controls, cut: scan.cut, window: AXElementBox(element: window))
+            return self.current(view) ? view : nil
+        }
+    }
+
+    /// The AX handle must still belong to this window, even for a key or
+    /// scroll whose target was found through focus or hit-testing.
+    private func matchesWindow(_ target: ActTarget, _ view: MCPWindow) -> Bool {
+        let node = target.element.element
+        guard let window = element(node, kAXWindowAttribute) ?? (CFEqual(node, view.window.element) ? node : nil)
+        else { return false }
+        return CFEqual(window, view.window.element) && current(view)
+    }
+
+    func mcpMatches(_ target: ActTarget, step: ActionStep, view: MCPWindow) async -> Bool {
+        await onQueue {
+            self.unchanged(target, step: step, in: view.capture) && self.matchesWindow(target, view)
+        }
+    }
+
+    /// Read a checkbox's state without ever using the value of a text field.
+    private func state(_ node: AXUIElement) -> String? {
+        guard case let .value(value) = read(node, kAXValueAttribute) else { return nil }
+        return (value as? NSNumber)?.stringValue ?? value as? String
+    }
+
+    enum Mutation: Sendable { case click, select(String), type(String, replace: Bool) }
+
+    func mutate(_ mutation: Mutation, step: ActionStep, target: ActTarget, view: MCPWindow,
+                authorized: @escaping @Sendable () -> Bool) async -> Bool {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await onQueue {
+                let node = target.element.element
+                let stopped = {
+                    cancelled.withLock { $0 } || !self.matchesWindow(target, view) || !authorized()
+                        || !self.canReadText(node) || cancelled.withLock { $0 }
+                }
+                guard !stopped(), self.unchanged(target, step: step, in: view.capture),
+                      self.copy(node, kAXEnabledAttribute) as? Bool == true else { return false }
+                switch mutation {
+                case let .type(text, replace):
+                    guard target.description.takesText else { return false }
+                    var edit: EditTarget?
+                    if replace {
+                        guard let old = self.fieldValue(node), old.utf16.count <= Self.textLimit else { return false }
+                        let range = NSRange(location: 0, length: old.utf16.count)
+                        guard let snapshot = FieldSnapshot(of: old, around: range) else { return false }
+                        edit = EditTarget(element: target.element, range: range, original: old, snapshot: snapshot)
+                    }
+                    return self.write(text, in: node, edit: edit, stopped: stopped) == .done(via: .accessibility)
+                case let .select(option):
+                    guard target.description.kind == .popUpButton else { return false }
+                    return self.choose(option, in: node, view: view, stopped: stopped)
+                case .click:
+                    guard let kind = target.description.kind, kind != .popUpButton, kind != .menuButton,
+                          !kind.takesText else { return false }
+                    let before = self.state(node)
+                    guard !stopped(), self.canReadText(node),
+                          AXUIElementPerformAction(node, kAXPressAction as CFString) == .success,
+                          self.canReadText(node) else { return false }
+                    // Never retry an unconfirmed press. A label, state or
+                    // control-list change provides observable evidence.
+                    if before != self.state(node) { return true }
+                    let scan = self.scanControls(from: view.window.element, app: view.capture.app, limit: 250)
+                    return !scan.cut && scan.controls != view.controls
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+
+    private func choose(_ option: String, in popup: AXUIElement, view: MCPWindow, stopped: () -> Bool) -> Bool {
+        func menu() -> AXUIElement? {
+            children(of: popup).first { string($0, kAXRoleAttribute) == kAXMenuRole && canReadText($0) }
+        }
+        if menu() == nil {
+            // A native menu can keep AXPress in a nested run loop. Limit
+            // the request, then inspect the menu even after a timeout.
+            guard Desktop.allowsLiveInput, !stopped(), canReadText(popup),
+                  AXUIElementSetMessagingTimeout(popup, 0.2) == .success else { return false }
+            defer { AXUIElementSetMessagingTimeout(popup, Self.messagingTimeout) }
+            let opened = AXUIElementPerformAction(popup, kAXShowMenuAction as CFString)
+            guard opened == .success || opened == .cannotComplete else { return false }
+        }
+        guard let menu = menu(), canReadText(popup) else { return false }
+        let items = children(of: menu)
+        guard items.count <= 250 else { return false }
+        let matches = items.filter { item in
+            guard allowedApp(for: item, pid: view.capture.pid) == view.capture.app,
+                  string(item, kAXRoleAttribute) == kAXMenuItemRole,
+                  case let .value(title) = read(item, kAXTitleAttribute) else { return false }
+            return title as? String == option
+        }
+        guard matches.count == 1, let item = matches.first, !stopped(),
+              canReadText(popup), canReadText(item), string(item, kAXTitleAttribute) == option,
+              AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else { return false }
+        return state(popup) == option
     }
 }
