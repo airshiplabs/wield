@@ -906,6 +906,7 @@ def voice_ui(evidence, name, checks):
 
 def grounding_pixels(evidence):
     voice_ui(evidence, "grounding_pixels", {
+        "fallback": "blank AX labels fall through to descriptions and placeholders",
         "masked": "the full field and four point margin are opaque gray in the marked PNG",
         "badge": "the numbered mark has black ink at its scaled target",
         "recognized": "Vision reads the visible canvas label and omits the masked label",
@@ -926,11 +927,14 @@ def whole_window(run):
         "ocr": "Vision recovers the canvas label",
         "privacy": "no password appears in AX labels, OCR or Guide prompt",
         "partial": "a zero menu budget leaves a resumable scan",
+        "depth": "a deep submenu leaves earlier and later commands available",
+        "shortcut": "the closed menu reports the fixture shortcut",
         "menu": "the next scan discovers and presses a closed menu item",
         "tile": "the AX frame matches the left half",
         "restore": "restore returns to the original AX frame",
     }.items():
-        run.e.check("whole_window", label, result.get(key) is True, True, result.get(key))
+        observed = result.get(key + "Frame", result.get(key))
+        run.e.check("whole_window", label, result.get(key) is True, True, observed)
     run.expect("whole_window", "the fixture received the menu action and restored its frame",
                lambda _: run.fixture_now()["menuPressed"] and run.fixture_now()["window"] == run.fixture["window"],
                run.fixture["window"], lambda _: run.fixture_now()["window"])

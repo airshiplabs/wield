@@ -42,7 +42,12 @@ enum GroundingProbe {
               let ink = bitmap.colorAt(x: 402, y: 202)?.usingColorSpace(.deviceRGB) else { return [:] }
         let tokens = try VisionTextReader.read(safe, controls: [mark], policy: .automatic)
         let text = tokens.map(\.text).joined(separator: " ").lowercased()
+        let labels = [kAXTitleAttribute: "  ", kAXDescriptionAttribute: "  Fixture  Button ",
+                      kAXPlaceholderValueAttribute: "Example"]
+        let fallback = ElementReader.windowLabel { labels[$0] }
+        let placeholder = ElementReader.windowLabel { $0 == kAXPlaceholderValueAttribute ? "Example" : " " }
         return [
+            "fallback": fallback == "Fixture Button" && placeholder == "Example",
             "masked": masked(picture, field: field),
             "badge": ink.redComponent < 0.1 && ink.alphaComponent == 1,
             "recognized": text.contains("forest trail") && !text.contains("hidden") && !text.contains("sample"),
@@ -50,11 +55,12 @@ enum GroundingProbe {
         ]
     }
 
-    static func fixture(reader: ElementReader, pid: pid_t, fieldCenter: CGPoint) async throws -> [String: Bool] {
+    @MainActor
+    static func fixture(reader: ElementReader, pid: pid_t, fieldCenter: CGPoint) async throws -> [String: Any] {
         guard !Headless.isOn, pid > 0,
               NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.airshiplabs.wield.fixture",
               let initial = await reader.captureActiveWindow(), initial.pid == pid else { return [:] }
-        var result: [String: Bool] = ["scan": true]
+        var result: [String: Any] = ["scan": true]
         if let grounded = try await reader.groundActiveWindow(ocr: .always), grounded.scan.pid == pid {
             let scan = grounded.scan
             let labels = scan.controls.compactMap { $0.point.label }.joined(separator: " ")
@@ -74,15 +80,21 @@ enum GroundingProbe {
         for _ in 0..<8 {
             guard let page = await menus.scan(pid: pid, menuVersion: 1) else { break }
             if let item = page.entries.first(where: { $0.path == ["Tools", "Fixture Marker"] }) {
+                result["depth"] = page.truncated && page.entries.contains { $0.path == ["Tools", "First Marker"] }
+                    && !page.entries.contains { $0.command.title == "Deep Marker" }
+                result["shortcut"] = item.command.shortcut == "⌘K"
                 result["menu"] = await menus.pressMenuItem(path: item.path, pid: pid)
                 break
             }
             if page.complete { break }
         }
         let layout = WindowLayoutExecutor(reader: reader)
-        result["tile"] = await layout.apply(.leftHalf, pid: pid)
-        if result["tile"] == true {
+        let tiled = await layout.apply(.leftHalf, pid: pid)
+        result["tile"] = tiled
+        result["tileFrame"] = await reader.onQueue { layout.frameCheck }
+        if tiled {
             result["restore"] = await layout.restore(pid: pid)
+            result["restoreFrame"] = await reader.onQueue { layout.frameCheck }
         }
         return result
     }

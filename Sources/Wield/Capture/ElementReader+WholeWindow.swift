@@ -53,6 +53,15 @@ extension ElementReader {
         await onQueue { self.scanWindow()?.matches(scan) == true }
     }
 
+    static func windowLabel(_ read: (String) -> String?) -> String? {
+        for attribute in [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute] {
+            guard let text = read(attribute) else { continue }
+            let label = TextFlattening.snippet(text, limit: PointControl.labelLimit)
+            if !label.isEmpty { return label }
+        }
+        return nil
+    }
+
     private func scanWindow() -> WindowScan? {
         guard let pid = focusedAppPID(), let (window, app, bounds) = activeWindow(pid: pid),
               let id = app.bundleIdentifier, let name = app.localizedName else { return nil }
@@ -77,12 +86,10 @@ extension ElementReader {
             if let kind = Self.kind(ofRole: role), let rect = frame(of: node), rect.intersects(bounds) {
                 if controls.count < 200 {
                     // Never request value or selected text, including from descendants.
-                    let label = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
-                        .lazy.compactMap { attribute -> String? in
-                            guard case let .value(value) = self.read(node, attribute), let text = value as? String,
-                                  !text.isEmpty else { return nil }
-                            return TextFlattening.snippet(text, limit: PointControl.labelLimit)
-                        }.first
+                    let label = Self.windowLabel { attribute in
+                        guard case let .value(value) = self.read(node, attribute) else { return nil }
+                        return value as? String
+                    }
                     let point = PointControl(id: controls.count + 1, kind: kind, label: label)
                     let clipped = rect.intersection(bounds)
                     let normalized = CGRect(x: (clipped.minX - bounds.minX) / bounds.width,

@@ -26,6 +26,27 @@ import Testing
         }
     }
 
+    @Test func allowOnePointOfEdgeRounding() {
+        #expect(WindowGeometry.matches(current.offsetBy(dx: 1, dy: -1), target: current))
+        #expect(!WindowGeometry.matches(current.offsetBy(dx: 1.5, dy: 0), target: current))
+        var resized = current
+        resized.size.height -= 2
+        #expect(!WindowGeometry.matches(resized, target: current))
+        #expect(!WindowGeometry.matches(.null, target: .null))
+    }
+
+    @Test func restoreDiscardsFramesOnDisconnectedDisplays() {
+        var history = WindowGeometry()
+        let disconnected = current.offsetBy(dx: 1600, dy: 0)
+        history.record(disconnected)
+        history.record(current)
+        history.record(disconnected)
+        history.record(disconnected)
+        #expect(history.restore(on: [screen]) == current)
+        #expect(history.restore(on: [screen]) == nil)
+        #expect(history.restore() == nil)
+    }
+
     @Test func boundedRestoreIsLastInFirstOut() {
         var history = WindowGeometry()
         for index in 0...WindowGeometry.limit { history.record(current.offsetBy(dx: CGFloat(index), dy: 0)) }

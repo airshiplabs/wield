@@ -30,10 +30,25 @@ public struct WindowGeometry: Sendable {
         }
     }
 
+    /// Allow AX point rounding on each edge, but reject size constraints that change the layout.
+    public static func matches(_ actual: CGRect, target: CGRect) -> Bool {
+        valid(actual) && valid(target) &&
+            abs(actual.minX - target.minX) <= 1 && abs(actual.maxX - target.maxX) <= 1 &&
+            abs(actual.minY - target.minY) <= 1 && abs(actual.maxY - target.maxY) <= 1
+    }
+
     public mutating func record(_ frame: CGRect) {
         guard Self.valid(frame) else { return }
         if history.count == Self.limit { history.removeFirst() }
         history.append(frame)
+    }
+
+    /// Discard unreachable frames while looking for a visible undo target.
+    public mutating func restore(on screens: [CGRect]) -> CGRect? {
+        while let frame = restore() {
+            if screens.contains(where: { !frame.intersection($0).isEmpty }) { return frame }
+        }
+        return nil
     }
 
     public mutating func restore() -> CGRect? { history.popLast() }

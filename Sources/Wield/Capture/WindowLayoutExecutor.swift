@@ -7,6 +7,10 @@ final class WindowLayoutExecutor: @unchecked Sendable {
     private var lastWindow: AXUIElement?
     private var history = WindowGeometry()
 
+    #if WIELD_TEST_HOOKS
+    private(set) var frameCheck = "No write attempted"
+    #endif
+
     init(reader: ElementReader) { self.reader = reader }
 
     @MainActor
@@ -27,14 +31,20 @@ final class WindowLayoutExecutor: @unchecked Sendable {
             var next = history
             let target: CGRect?
             if layout == .restore {
-                target = next.restore()
+                target = next.restore(on: screens)
+                if target == nil { history = next }
             } else {
                 target = WindowGeometry.target(layout, visibleFrame: visible, currentFrame: current)
                 if target != current { next.record(current) }
             }
             guard let target, screens.contains(where: target.intersects),
                   reader.activeWindow(pid: pid)?.0 == window else { return false }
-            guard write(target, to: window), reader.frame(of: window) == target else {
+            let wrote = write(target, to: window)
+            let observed = reader.frame(of: window)
+            #if WIELD_TEST_HOOKS
+            frameCheck = "target \(target), observed \(String(describing: observed)), wrote \(wrote)"
+            #endif
+            guard wrote, let observed, WindowGeometry.matches(observed, target: target) else {
                 if reader.activeWindow(pid: pid)?.0 == window { _ = write(current, to: window) }
                 return false
             }

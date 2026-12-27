@@ -10,7 +10,9 @@ final class ClosedMenuReader: @unchecked Sendable {
     }
     struct Snapshot: Sendable {
         var entries: [Entry] = []
+        /// Complete means no pending work. A truncated result may omit entire submenus.
         var complete = false
+        var truncated = false
     }
     private struct Cursor {
         let pid: pid_t
@@ -38,6 +40,20 @@ final class ClosedMenuReader: @unchecked Sendable {
         }
     }
 
+    private func shortcut(_ node: AXUIElement) -> String? {
+        guard let key = reader.string(node, kAXMenuItemCmdCharAttribute), key.count == 1,
+              !key.allSatisfy(\.isWhitespace),
+              let raw = reader.copy(node, kAXMenuItemCmdModifiersAttribute) as? UInt32 else { return nil }
+        let flags = AXMenuItemModifiers(rawValue: raw)
+        guard flags.subtracting([.control, .option, .shift, .noCommand]).isEmpty else { return nil }
+        var value = ""
+        if flags.contains(.control) { value += "⌃" }
+        if flags.contains(.option) { value += "⌥" }
+        if flags.contains(.shift) { value += "⇧" }
+        if !flags.contains(.noCommand) { value += "⌘" }
+        return value + key.uppercased()
+    }
+
     func scan(pid: pid_t, menuVersion: UInt64, budget: Duration = .milliseconds(150)) async -> Snapshot? {
         await reader.onQueue { [self] in
             guard let root = menuBar(pid) else { cursor = nil; return nil }
@@ -49,20 +65,25 @@ final class ClosedMenuReader: @unchecked Sendable {
             let deadline = ContinuousClock.now + min(budget, .milliseconds(150))
             while ContinuousClock.now < deadline, let (node, path) = state.pending.popLast() {
                 state.visited += 1
-                guard state.visited <= 4096, path.count < 16 else { return nil }
                 var owner: pid_t = 0
                 guard AXUIElementGetPid(node, &owner) == .success, owner == pid, reader.canReadText(node),
-                      let role = reader.string(node, kAXRoleAttribute), let items = children(node),
-                      items.count + state.pending.count + state.visited <= 4096 else { return nil }
+                      let role = reader.string(node, kAXRoleAttribute) else { return nil }
+                guard path.count < 16, let items = children(node) else {
+                    state.snapshot.truncated = true
+                    continue
+                }
                 var next = path
                 if role == kAXMenuItemRole || role == kAXMenuBarItemRole {
                     guard let title = reader.string(node, kAXTitleAttribute), !title.isEmpty else { continue }
                     next.append(title)
                     if role == kAXMenuItemRole && items.isEmpty && reader.copy(node, kAXEnabledAttribute) as? Bool == true {
-                        state.snapshot.entries.append(Entry(path: next, command: MenuCommand(title: title)))
+                        state.snapshot.entries.append(Entry(path: next, command: MenuCommand(title: title, shortcut: shortcut(node))))
                     }
                 }
-                state.pending.append(contentsOf: items.reversed().map { ($0, next) })
+                // Reserve space for siblings already queued. Never enqueue more than we can visit.
+                let capacity = 4096 - state.visited - state.pending.count
+                if items.count > capacity { state.snapshot.truncated = true }
+                state.pending.append(contentsOf: items.prefix(capacity).reversed().map { ($0, next) })
             }
             state.snapshot.complete = state.pending.isEmpty
             cursor = state

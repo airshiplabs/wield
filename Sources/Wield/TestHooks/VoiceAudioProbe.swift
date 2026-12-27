@@ -123,9 +123,14 @@ enum VoiceAudioProbe {
         try key(true)
         try await waitForStart(input)
         input.report?(.partial("draft"))
+        let release = ContinuousClock.now
         try key(false)
-        try await Task.sleep(for: .milliseconds(720))
+        let timeoutLimit = ContinuousClock.now + SpeechDrainPolicy.grace + .seconds(1)
+        while result == nil && ContinuousClock.now < timeoutLimit {
+            try await Task.sleep(for: .milliseconds(5))
+        }
         observed["timeout"] = result == .draft("draft") && !input.isRunning && !SpeechListener.busy
+            && release.duration(to: .now) >= SpeechDrainPolicy.grace
 
         try key(true)
         try await waitForStart(input)

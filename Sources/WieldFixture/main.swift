@@ -134,7 +134,15 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "WieldFixture", action: nil, keyEquivalent: "").submenu = NSMenu(title: "WieldFixture")
         let tools = NSMenu(title: "Tools")
-        tools.addItem(withTitle: "Fixture Marker", action: #selector(markFixture), keyEquivalent: "").target = self
+        tools.addItem(withTitle: "First Marker", action: #selector(markFixture), keyEquivalent: "").target = self
+        var nested = tools
+        for level in 1...16 {
+            let child = NSMenu(title: "Level \(level)")
+            nested.addItem(withTitle: child.title, action: nil, keyEquivalent: "").submenu = child
+            nested = child
+        }
+        nested.addItem(withTitle: "Deep Marker", action: #selector(markFixture), keyEquivalent: "").target = self
+        tools.addItem(withTitle: "Fixture Marker", action: #selector(markFixture), keyEquivalent: "k").target = self
         menu.addItem(withTitle: "Tools", action: nil, keyEquivalent: "").submenu = tools
         NSApp.mainMenu = menu
 
