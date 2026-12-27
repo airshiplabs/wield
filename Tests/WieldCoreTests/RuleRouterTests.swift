@@ -8,7 +8,7 @@ import Testing
     private static let music = RuleRouter.App(name: "Music", bundleID: "com.apple.Music", isRunning: true)
     private static let printItem = MenuCommand(title: "Print…", shortcut: "⌘P")
     private static let quit = MenuCommand(title: "Quit Safari", shortcut: "⌘Q")
-    private static let nouns = ["tab", "section", "button", "dialog", "sidebar", "field", "settings", "menu", "link", "pane", "window"]
+    private static let nouns = ["tab", "section", "button", "dialog", "sidebar", "field", "setting", "settings", "menu", "link", "pane", "window"]
     private static let titles = ["Desktop and Dock", "Privacy & Security", "Sound and Video", "Downloads"]
     private static let router: RuleRouter = {
         // Include real collisions. A guard that only rejects unknown app names cannot pass.
@@ -28,6 +28,7 @@ import Testing
 
     private static let commands: [(String, RuleRouter.Intent)] = [
         ("stop", .control(.stop)), (" STOP! ", .control(.stop)), ("cancel.", .control(.cancel)), ("abort", .control(.cancel)),
+        ("Stop…", .control(.stop)), ("Stop,", .control(.stop)), ("cancel …", .control(.cancel)),
         ("pause", .control(.pause)), ("resume", .control(.resume)), ("undo", .control(.undo)),
         ("left half", .layout(.leftHalf)), ("right half", .layout(.rightHalf)),
         ("top half", .layout(.topHalf)), ("bottom half", .layout(.bottomHalf)),
@@ -52,7 +53,7 @@ import Testing
         "open Mail", "focus Notes", "switch to Notes", "open Saf", "open", "open Not Installed",
         "Safari", "please launch Safari", "stopwatch", "undo typing", "resume download",
         "move window to left half and quit", "maximize volume", "menu print", "menu zoom",
-        "menu ⌘Y", "menu", "menu missing", "menu style 12x", "", "approve", "confirm", "do it",
+        "menu ⌘Y", "menu q", "menu qu", "menu", "menu missing", "menu style 12x", "", "approve", "confirm", "do it",
     ]
 
     @Test(arguments: commands)
@@ -78,9 +79,26 @@ import Testing
         #expect(RuleRouter(apps: [app]).route("open inbox") == nil)
     }
 
+    @Test(arguments: [" com.apple.mail", "com.apple.mail\n", "\tcom.apple.mail", " com.example.inbox",
+                      "com.example.inbox ", "com.example.in box", "\u{200B}com.apple.mail"])
+    func rejectsMalformedAppIdentity(_ id: String) {
+        for running in [true, false] {
+            let app = RuleRouter.App(name: "Inbox", bundleID: id, isRunning: running)
+            #expect(RuleRouter(apps: [app]).route("open Inbox") == nil)
+        }
+    }
+
+    @Test func shortMenuQueriesRequireExactMatches() {
+        let item = MenuCommand(title: "Q", shortcut: "⌘K")
+        let router = RuleRouter(menus: [item, Self.quit])
+        #expect(router.route("menu q") == .menu(item))
+        #expect(router.route("menu ⌘K") == .menu(item))
+        #expect(router.route("menu qui") == .menu(Self.quit))
+    }
+
     @Test func menuRiskFollowsTheWholeTitleEvenThroughAShortcut() {
         for title in StepRisk.words + ["Quit", "Delete Item", "Empty Trash…", "Sign Out", "Reset", "Erase",
-                                      "Force Quit", "Repost", "Unsend", "Réinitialiser", "🗑", "De\u{200B}lete"] {
+                                      "Force Quit", "Deauthorize", "Repost", "Unsend", "Réinitialiser", "🗑", "De\u{200B}lete"] {
             let item = MenuCommand(title: title, shortcut: "⌘X")
             let router = RuleRouter(menus: [item])
             #expect(router.route("menu ⌘X") == .menu(item))

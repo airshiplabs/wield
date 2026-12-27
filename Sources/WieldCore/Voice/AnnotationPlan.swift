@@ -85,7 +85,8 @@ public struct AnnotationPlan: Sendable, Equatable {
             return .arrow(from: from, to: to)
         case "callout", "badge":
             guard item.count == 3, let anchor = point(item["point"]), let raw = item["label"] as? String else { return nil }
-            let clean = raw.unicodeScalars.filter {
+            // Bound combining sequences before counting user-perceived characters.
+            let clean = raw.unicodeScalars.prefix(labelLimit * 4).filter {
                 $0.properties.isWhitespace || ($0.properties.generalCategory != .format && $0.properties.generalCategory != .control)
             }
             let label = TextFlattening.snippet(String(clean), limit: labelLimit)

@@ -12,7 +12,10 @@ public struct MenuCommand: Equatable, Sendable {
         requiresHardwareApproval = Self.requiresApproval(title)
     }
 
-    private static let risks = (StepRisk.words + ["quit", "authorize"]).map { $0.replacingOccurrences(of: " ", with: "") }
+    // Keep this additional check conservative. Joining split words can ask on an ordinary
+    // title, but punctuation between parts of a destructive verb must not remove an ask.
+    private static let risks = (StepRisk.words + ["quit", "authorize", "deauthorize"])
+        .map { $0.replacingOccurrences(of: " ", with: "") }
 
     private static func requiresApproval(_ title: String) -> Bool {
         // Treat unfamiliar scripts, formatting controls and symbol-only labels as unknown.
@@ -73,7 +76,7 @@ public struct RuleRouter: Sendable {
     }
 
     static func control(_ text: String) -> Control? {
-        let word = normalize(text).trimmingCharacters(in: CharacterSet(charactersIn: ".!?"))
+        let word = normalize(text).trimmingCharacters(in: CharacterSet(charactersIn: " .!?,…"))
         return word == "abort" ? .cancel : Control(rawValue: word)
     }
 
@@ -99,7 +102,7 @@ public struct RuleRouter: Sendable {
     }
 
     private static let nouns: Set<Substring> = [
-        "tab", "section", "button", "dialog", "sidebar", "field", "settings", "menu", "link", "pane", "window",
+        "tab", "section", "button", "dialog", "sidebar", "field", "setting", "menu", "link", "pane", "window",
     ]
 
     private func appIntent(_ text: String) -> Intent? {
@@ -107,7 +110,9 @@ public struct RuleRouter: Sendable {
         guard let verb = ["open ", "launch ", "switch to ", "focus "].first(where: text.hasPrefix) else { return nil }
         let name = String(text.dropFirst(verb.count))
         guard let matches = apps[name], matches.count == 1, let app = matches.first,
-              !app.bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !app.bundleID.isEmpty, app.bundleID.allSatisfy({
+                  $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-")
+              }),
               !uiTitles.contains(Self.titleKey(name)) else { return nil }
         let words = name.precomposedStringWithCompatibilityMapping.split { !$0.isLetter && !$0.isNumber }
         guard !words.contains(where: { Self.nouns.contains($0) || ($0.hasSuffix("s") && Self.nouns.contains($0.dropLast())) })
@@ -121,6 +126,7 @@ public struct RuleRouter: Sendable {
 
     /// A full title or shortcut takes precedence over a longer title sharing its prefix.
     private func menu(_ query: String) -> MenuCommand? {
+        let allowPrefix = query.count >= 3
         var exact: MenuCommand?
         var prefix: MenuCommand?
         var ambiguous = false
@@ -128,7 +134,7 @@ public struct RuleRouter: Sendable {
             if candidate.title == query || candidate.shortcut == query {
                 guard exact == nil else { return nil }
                 exact = candidate.item
-            } else if candidate.title.hasPrefix(query) {
+            } else if allowPrefix && candidate.title.hasPrefix(query) {
                 if prefix != nil { ambiguous = true }
                 prefix = candidate.item
             }

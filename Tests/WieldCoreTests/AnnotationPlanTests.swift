@@ -44,6 +44,16 @@ import Testing
         }
     }
 
+    @Test func boundsCombiningMarksWithinOneCharacter() throws {
+        let text = "A" + String(repeating: "\u{301}", count: 1_000)
+        let result = try #require(plan(#"{"kind":"badge","point":[0,0],"label":"\#(text)"}"#))
+        guard case .badge(_, let label) = result.annotations.first else {
+            Issue.record("Missing badge")
+            return
+        }
+        #expect(label.unicodeScalars.count <= 320)
+    }
+
     @Test func rejectsAnEntirePlanWithOneInvalidEntry() {
         for invalid in [
             "null", "1", "{}", #"{"kind":"click","point":[0,0]}"#,

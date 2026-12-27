@@ -77,7 +77,8 @@ import Testing
             session(plan + [.pause]), session(plan + [.fail]),
         ]
         #expect(Set(states.map(\.phase)) == Set(VoiceSessionState.Phase.allCases))
-        for event: Event in [.utterance("STOP!"), .utterance("cancel"), .physicalInput, .screenLocked,
+        for event: Event in [.utterance("STOP!"), .utterance("cancel"), .utterance("Stop…"), .utterance("Stop,"),
+                             .utterance("cancel …"), .physicalInput, .screenLocked,
                              .sleep, .sensitiveApp, .targetChanged, .stop] {
             for var state in states {
                 let pending = state.pendingApproval
