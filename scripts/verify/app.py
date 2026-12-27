@@ -870,7 +870,7 @@ def shipped_build(evidence):
         rights = harness.run("codesign", "-d", "--entitlements", "-", "--xml", path).stdout
         evidence.check(name, (helper or "Sparkle.framework") + " signed without Wield's microphone entitlement",
                        "com.apple.security.device.audio-input" not in rights, "no microphone", rights or "none")
-    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio", "--verify-voice-ui"]
+    markers = ["WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio", "--verify-voice-ui", "verify-grounding"]
 
     def hook_strings(path):
         strings = harness.run("strings", "-a", path).stdout
@@ -902,6 +902,40 @@ def voice_ui(evidence, name, checks):
                    "absent", "present" if "audio-fixture" in run.stdout + run.stderr else "absent")
     for picture in sorted(directory.glob("*.png")):
         shutil.move(picture, evidence.picture_path(picture.stem))
+
+
+def grounding_pixels(evidence):
+    voice_ui(evidence, "grounding_pixels", {
+        "masked": "the full field and four point margin are opaque gray in the marked PNG",
+        "badge": "the numbered mark has black ink at its scaled target",
+        "recognized": "Vision reads the visible canvas label and omits the masked label",
+        "overlap": "no OCR token overlaps the mask",
+    })
+
+
+def whole_window(run):
+    if run.headless:
+        run.e.not_covered.append("Whole-window AX, ScreenCaptureKit, menu and layout checks require the GitHub Mac.")
+        return
+    x, y = run.point("password")
+    result = run.wield.send("verify-grounding", pid=run.fixture["pid"], x=x, y=y)
+    for key, label in {
+        "scan": "the active fixture window can be scanned",
+        "ax": "AX finds the button and excludes the painted label",
+        "mask": "the secure field and margin are masked in the marked PNG",
+        "ocr": "Vision recovers the canvas label",
+        "privacy": "no password appears in AX labels, OCR or Guide prompt",
+        "partial": "a zero menu budget leaves a resumable scan",
+        "menu": "the next scan discovers and presses a closed menu item",
+        "tile": "the AX frame matches the left half",
+        "restore": "restore returns to the original AX frame",
+    }.items():
+        run.e.check("whole_window", label, result.get(key) is True, True, result.get(key))
+    run.expect("whole_window", "the fixture received the menu action and restored its frame",
+               lambda _: run.fixture_now()["menuPressed"] and run.fixture_now()["window"] == run.fixture["window"],
+               run.fixture["window"], lambda _: run.fixture_now()["window"])
+    attempted = (run.directory / "fixture.json.secure-read").exists()
+    run.e.check("whole_window", "no secure AX value or selection was requested", not attempted, False, attempted)
 
 
 def voice_overlay(evidence):
@@ -950,10 +984,12 @@ def voice_settings(evidence):
 
 
 SCENARIOS = [
+    ("grounding_pixels", None, grounding_pixels),
     ("voice_overlay", None, voice_overlay),
     ("voice_settings", None, voice_settings),
     ("launch", "stub", launch),
     ("point_and_ask", "stub", point_and_ask),
+    ("whole_window", "stub", whole_window),
     ("secure_fields", "stub", secure_fields),
     ("paragraph_and_widen", "stub", paragraph_and_widen),
     ("drag_region", "stub", drag_region),
