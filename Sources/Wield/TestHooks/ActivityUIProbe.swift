@@ -39,36 +39,28 @@ import WieldCore
         return found
     }
 
-    static func run() async throws -> [String: Bool] {
-        guard Headless.isOn, let output = Profile.verifyDirectory else { throw ControlError("No fixture") }
-        let suite = "activity." + UUID().uuidString
-        guard let defaults = UserDefaults(suiteName: suite) else { throw ControlError("No defaults") }
+    @MainActor private final class ProbeSession {
+        let activity: ActivityController
+        let state: AppState
+        let output: URL
         let board = NSPasteboard.withUniqueName()
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            board.releaseGlobally()
-        }
-        let profile = Profile.directory
-        let folder = profile.appendingPathComponent("Activity")
-        let log = folder.appendingPathComponent("activity.jsonl")
-        let now = Date(timeIntervalSince1970: 1_730_556_000)
-        let activity = ActivityController(profile: profile, defaults: defaults, domain: suite, clock: { now })
-        let state = AppState(voice: VoicePreferences(defaults: defaults), activity: activity)
-        var results = [String: Bool]()
-        let fm = FileManager.default
         let literal = "[Editor](example:)"
         let excluded = ["probe-sec-9941", "top-secret-body", "\u{202E}"]
-        activity.opened()
-        defer { activity.closed() }
+        var results = [String: Bool]()
+        private var actions = CGRect.zero
 
-        @MainActor
+        init(activity: ActivityController, defaults: UserDefaults, output: URL) {
+            self.activity = activity
+            self.state = AppState(voice: VoicePreferences(defaults: defaults), activity: activity)
+            self.output = output
+        }
+
         func settle() async throws {
             let deadline = ContinuousClock.now + .seconds(2)
             while activity.updating && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
             guard !activity.updating else { throw ControlError("Operation timed out") }
         }
 
-        @MainActor
         func capture(_ name: String, filter: ActivityFilter = ActivityFilter(), expanded: UUID? = nil,
                      sheet: ActivityConfirmation? = nil) async throws {
             let size = switch name {
@@ -77,21 +69,20 @@ import WieldCore
             default: NSSize(width: 720, height: 560)
             }
             state.settingsTab = "Activity"
-            var actions = CGRect.zero
             let body = Group {
                 if name == "settings" || name == "disable" {
-                    SettingsView(appState: state)
+                    SettingsView(appState: self.state)
                 } else {
-                    ActivityView(activity: activity, settings: {}, board: board,
+                    ActivityView(activity: self.activity, settings: {}, board: self.board,
                                  filter: filter, expanded: expanded, selection: expanded,
-                                 simulateReducedMotion: name == "compact", reportActions: { actions = $0 })
+                                 simulateReducedMotion: name == "compact", reportActions: { self.actions = $0 })
                 }
             }
             .frame(width: size.width, height: size.height)
             .overlay {
                 if let sheet {
                     Color.black.opacity(0.18)
-                    ActivitySheet(intent: sheet, activity: activity)
+                    ActivitySheet(intent: sheet, activity: self.activity)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                         .shadow(radius: 12)
                 }
@@ -99,6 +90,7 @@ import WieldCore
             .transformEnvironment(\.accessibilityEnabled) { if name == "inert" { $0 = true } }
             .environment(\.openURL, OpenURLAction { _ in .discarded })
             for mode in ["light", "dark"] {
+                actions = .zero
                 let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size),
                                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                 panel.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
@@ -110,11 +102,11 @@ import WieldCore
                 try await settle()
                 view.layoutSubtreeIfNeeded()
                 if name == "inert" {
-                    results["inert-" + mode] = inertText(in: view, expected: literal, excluded: excluded)
+                    results["inert-" + mode] = ActivityUIProbe.inertText(in: view, expected: literal, excluded: excluded)
                     continue
                 }
                 if name == "compact" {
-                    guard let scroll = listScrollView(view), let document = scroll.documentView else {
+                    guard let scroll = ActivityUIProbe.listScrollView(view), let document = scroll.documentView else {
                         throw ControlError("Missing timeline")
                     }
                     let clip = scroll.contentView
@@ -146,33 +138,52 @@ import WieldCore
                 try data.write(to: output.appendingPathComponent("activity-\(mode)-\(name).png"))
             }
         }
+    }
+
+    static func run() async throws -> [String: Bool] {
+        guard Headless.isOn, let output = Profile.verifyDirectory else { throw ControlError("No fixture") }
+        let suite = "activity." + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suite) else { throw ControlError("No defaults") }
+        let profile = Profile.directory
+        let folder = profile.appendingPathComponent("Activity")
+        let log = folder.appendingPathComponent("activity.jsonl")
+        let now = Date(timeIntervalSince1970: 1_730_556_000)
+        let activity = ActivityController(profile: profile, defaults: defaults, domain: suite, clock: { now })
+        let session = ProbeSession(activity: activity, defaults: defaults, output: output)
+        let fm = FileManager.default
+        activity.opened()
+        defer {
+            activity.closed()
+            session.board.releaseGlobally()
+            defaults.removePersistentDomain(forName: suite)
+        }
 
         let controller = ActivityWindowController()
         controller.show(activity: activity, settings: {})
         let window = controller.window
         controller.show(activity: activity, settings: {})
-        results["window"] = window != nil && window === controller.window && !NSApp.isActive
+        session.results["window"] = window != nil && window === controller.window && !NSApp.isActive
             && Headless.windowsInView.isEmpty && window?.isKeyWindow == false
         window?.close()
-        try await capture("off")
+        try await session.capture("off")
         activity.changeRetention(.fortnight)
-        results["off"] = !activity.enabled && !fm.fileExists(atPath: folder.path)
+        session.results["off"] = !activity.enabled && !fm.fileExists(atPath: folder.path)
         activity.enable()
-        try await settle()
-        try await capture("empty")
+        try await session.settle()
+        try await session.capture("empty")
         let saved = ActivityController(profile: profile, defaults: defaults, domain: suite)
-        results["settings"] = saved.enabled && saved.retention == .fortnight && activity.records.isEmpty
+        session.results["settings"] = saved.enabled && saved.retention == .fortnight && activity.records.isEmpty
         guard let editor = ActivityTarget(bundleID: "org.example.Editor", name: "Editor"),
               let long = ActivityTarget(bundleID: "org.example.Reader", name: String(repeating: "Reader ", count: 9) + "X")
         else { throw ControlError("Missing targets") }
-        results["secret"] = ActivityRecord(.mcpClick, target: editor, verdict: .asked, outcome: .completed,
+        session.results["secret"] = ActivityRecord(.mcpClick, target: editor, verdict: .asked, outcome: .completed,
                                           agentID: String(repeating: "a", count: 64)) == nil
-        let invalid = excluded.prefix(2).compactMap { ActivityTarget(bundleID: editor.bundleID, name: "Notes sk-" + $0) }
+        let invalid = session.excluded.prefix(2).compactMap { ActivityTarget(bundleID: editor.bundleID, name: "Notes sk-" + $0) }
         guard invalid.isEmpty, let agent = AgentActivity(activity, bundle: editor.bundleID,
-            name: "\u{202E}" + literal, agent: "task-runner") else { throw ControlError("Unexpected metadata") }
+            name: "\u{202E}" + session.literal, agent: "task-runner") else { throw ControlError("Unexpected metadata") }
         let secure = PointControl(id: 1, kind: .textField, label: "Private", isSecure: true)
         let calls = [MCPCall(name: "click", arguments: ["label": "Private"]), MCPCall(name: "click", arguments: ["id": 1])]
-        results["secure"] = calls.allSatisfy { $0?.safeForHistory(in: [secure]) == false }
+        session.results["secure"] = calls.allSatisfy { $0?.safeForHistory(in: [secure]) == false }
         agent.finish(.click, .denied, .denied, control: 251)
         agent.typedBeforeSubmit(.asked, control: 2)
         agent.finish(.press, .asked, .paused, control: 2)
@@ -180,21 +191,21 @@ import WieldCore
         await activity.waitForActivityWrites()
         let rows = activity.records
         guard let pressed = rows.first else { throw ControlError("Missing submitted action") }
-        results["submit"] = rows.map(\.actionKind) == [.mcpPress, .mcpType, .mcpClick]
+        session.results["submit"] = rows.map(\.actionKind) == [.mcpPress, .mcpType, .mcpClick]
             && rows.map(\.outcome) == [.paused, .completed, .denied] && rows.last?.controlID == nil
             && rows.allSatisfy { $0.timestamp == now }
-        try await capture("inert", expanded: pressed.id)
+        try await session.capture("inert", expanded: pressed.id)
         let bytes = try String(contentsOf: log, encoding: .utf8)
-        results["plain"] = activity.copy(pressed, to: board) && board.string(forType: .string) == pressed.details
-            && pressed.details.contains(literal) && !excluded.contains { bytes.contains($0) || pressed.details.contains($0) }
+        session.results["plain"] = activity.copy(pressed, to: session.board) && session.board.string(forType: .string) == pressed.details
+            && pressed.details.contains(session.literal) && !session.excluded.contains { bytes.contains($0) || pressed.details.contains($0) }
         let future = now.addingTimeInterval(301)
         guard let stale = ActivityRecord(.askWithoutPointing, target: nil, verdict: .notApplicable,
             outcome: .completed, timestamp: future, now: future) else { throw ControlError("Invalid sample") }
         activity.record(stale, token: activity.token)
         await activity.waitForActivityWrites()
-        results["skipped"] = activity.records == rows && !activity.loadFailed && activity.notice == nil
+        session.results["skipped"] = activity.records == rows && !activity.loadFailed && activity.notice == nil
         activity.clearAll()
-        try await settle()
+        try await session.settle()
         let actions: [(ActivityActionKind, ActivityTarget, ActivityVerdict, ActivityOutcome, Int)] = [
             (.mcpType, editor, .denied, .denied, 0), (.voiceGuide, editor, .auto, .completed, 60),
             (.pointAsk, editor, .notApplicable, .completed, 86400), (.voiceMenu, editor, .asked, .failed, 172800),
@@ -209,25 +220,25 @@ import WieldCore
             activity.record(row, token: activity.token)
         }
         activity.reload()
-        try await settle()
+        try await session.settle()
         guard let first = activity.records.first, let last = activity.records.last,
               activity.records.count == actions.count else { throw ControlError("Missing rows") }
         let filtered = ActivityFilter(source: .voice, result: .completed, query: "guide")
-        results["filter"] = activity.records.filter(filtered.includes).map(\.actionKind) == [.voiceGuide]
+        session.results["filter"] = activity.records.filter(filtered.includes).map(\.actionKind) == [.voiceGuide]
             && activity.affected(by: .week) == 1
-        try await capture("timeline")
-        try await capture("filtered", filter: filtered)
-        try await capture("no-match", filter: .init(query: "Unavailable"))
-        try await capture("detail", expanded: first.id)
-        try await capture("compact", filter: .init(app: long.appName), expanded: last.id)
-        try await capture("settings")
-        try await capture("delete", expanded: first.id, sheet: .delete(first))
-        try await capture("clear", filter: filtered, sheet: .clear)
-        try await capture("disable", sheet: .disable)
+        try await session.capture("timeline")
+        try await session.capture("filtered", filter: filtered)
+        try await session.capture("no-match", filter: .init(query: "Unavailable"))
+        try await session.capture("detail", expanded: first.id)
+        try await session.capture("compact", filter: .init(app: long.appName), expanded: last.id)
+        try await session.capture("settings")
+        try await session.capture("delete", expanded: first.id, sheet: .delete(first))
+        try await session.capture("clear", filter: filtered, sheet: .clear)
+        try await session.capture("disable", sheet: .disable)
         // NSPasteboard.types adds the legacy NSStringPboardType alias. Check each actual item.
-        results["copy"] = !first.canReplay && activity.copy(first, to: board)
-            && board.pasteboardItems?.map(\.types) == [[.string]]
-            && board.string(forType: .string) == first.details
+        session.results["copy"] = !first.canReplay && activity.copy(first, to: session.board)
+            && session.board.pasteboardItems?.map(\.types) == [[.string]]
+            && session.board.string(forType: .string) == first.details
         let audit = profile.appendingPathComponent("MCP/audit.jsonl")
         try fm.createDirectory(at: audit.deletingLastPathComponent(), withIntermediateDirectories: true)
         try MCPAuditLog(path: audit.path).append(agent: "codex", bundle: editor.bundleID, kind: .type,
@@ -235,39 +246,39 @@ import WieldCore
         let auditBytes = try Data(contentsOf: audit)
         activity.reload()
         ActivityConfirmation.delete(first).apply(to: activity)
-        try await settle()
-        results["delete"] = !activity.records.contains(first) && !activity.copy(first, to: board)
+        try await session.settle()
+        session.results["delete"] = !activity.records.contains(first) && !activity.copy(first, to: session.board)
             && activity.records.count == actions.count - 1
         activity.reload()
         ActivityConfirmation.shorten(.week).apply(to: activity)
-        try await settle()
-        results["shorten"] = activity.retention == .week && !activity.records.contains(last)
+        try await session.settle()
+        session.results["shorten"] = activity.retention == .week && !activity.records.contains(last)
         let token = activity.token
         activity.reload()
         activity.delete(UUID())
         ActivityConfirmation.clear.apply(to: activity)
-        try await settle()
+        try await session.settle()
         activity.record(first, token: token)
         activity.reload()
-        try await settle()
-        results["clear"] = try activity.enabled && activity.records.isEmpty && !fm.fileExists(atPath: log.path)
+        try await session.settle()
+        session.results["clear"] = try activity.enabled && activity.records.isEmpty && !fm.fileExists(atPath: log.path)
             && auditBytes == Data(contentsOf: audit)
         let obstacle = folder.appendingPathComponent("obstacle")
         try Data().write(to: obstacle)
         activity.reload()
         activity.clearAll()
         ActivityConfirmation.disable.apply(to: activity)
-        try await settle()
+        try await session.settle()
         activity.enable()
-        results["blocked"] = activity.pendingPurge && !activity.enabled && activity.records.isEmpty
+        session.results["blocked"] = activity.pendingPurge && !activity.enabled && activity.records.isEmpty
             && ActivityController(profile: profile, defaults: defaults, domain: suite).pendingPurge
-        try await capture("error")
+        try await session.capture("error")
         try fm.removeItem(at: obstacle)
         activity.disableAndDelete()
-        try await settle()
-        results["retry"] = try !activity.pendingPurge && !activity.enabled && !fm.fileExists(atPath: folder.path)
+        try await session.settle()
+        session.results["retry"] = try !activity.pendingPurge && !activity.enabled && !fm.fileExists(atPath: folder.path)
             && auditBytes == Data(contentsOf: audit)
-        return results
+        return session.results
     }
 }
 #endif
