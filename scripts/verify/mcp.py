@@ -149,9 +149,14 @@ def check_drift(e, env, directory, frames):
         os.kill(harness.read_json(frames)["pid"], signal.SIGUSR1)
         harness.wait_for("canvas only", lambda: harness.read_json(frames)["canvasOnly"], timeout=3)
         sparse = client.look()
-        check(e, "title bar buttons do not suppress automatic OCR", not sparse["truncated"]
-              and len([c for c in sparse["elements"] if c["kind"] == "button"]) >= 3
-              and "forest" in json.dumps(sparse.get("ocr", [])).lower())
+        check(e, "canvas AX scan is complete", not sparse["truncated"])
+        check(e, "canvas retains window buttons", sum(c["kind"] == "button" for c in sparse["elements"]) >= 3)
+        check(e, "title bar buttons do not suppress automatic OCR", "ocr" in sparse)
+        text = " ".join(token["text"] for token in sparse["ocr"]).lower()
+        check(e, "automatic OCR reads painted text", "forest" in text)
+        check(e, "automatic OCR excludes both secure fields",
+              sum(c["isSecure"] for c in sparse["elements"]) == 2 and "visible before" not in text
+              and "fixture sample" not in text)
 
 
 def check_grants(e, env, frames, directory, click, button, field):

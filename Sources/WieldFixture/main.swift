@@ -195,6 +195,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 for control in [self.button, self.details, self.choice, self.plain, self.subject, self.scroll] as [NSView] {
                     control.isHidden = true
                 }
+                // Hiding the text area moves focus to the password field, which blocks window capture.
+                self.window.makeFirstResponder(nil)
                 self.saveFixtureImage()
                 self.writeFrames()
                 return
