@@ -9,14 +9,14 @@ description: Releases Wield. Picks the next version from the commits since the l
 builds, signs and notarizes the universal app and disk image on GitHub.
 The workflow creates a draft. Publishing is a separate owner decision.
 
-## Before the first release
+## Signing setup
 
 Wield’s public key is committed as `SUPublicEDKey` in `Resources/Info.plist`.
 Use the matching private key in the owner’s login Keychain under the Sparkle
 account `com.airshiplabs.wield`. Back it up in a password manager. Keep the
 same key across releases so installed copies can verify the next update.
 An empty key disables the updater and blocks release.
-Sparkle 2.11.0 is pinned for Wield only. WieldCore has no dependencies.
+Sparkle 2.11.1 is pinned for Wield only. WieldCore has no dependencies.
 
 In GitHub's `release` environment, restrict deployments to protected `v*`
 tags. Configure the six secrets below. Use the exported base64 key as-is
@@ -41,8 +41,6 @@ transfer the matching private key from Keychain directly:
 ```
 
 ## Prepare a release
-
-The first release uses `minor` to produce `v0.1.0`.
 
 1. Run `scripts/release.sh -n patch`. Line one is a tag; the rest are the
    commits on `origin/main` since the last tag. If it stops with "no commits",

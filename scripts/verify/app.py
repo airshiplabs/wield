@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness
+import sparkle
 
 FIXTURE = "WieldFixture"
 WIELD = "Wield"
@@ -858,23 +859,14 @@ def shipped_build(evidence):
     version = info["CFBundleShortVersionString"]
     evidence.check(name, "bundle versions match", version == info["CFBundleVersion"],
                    version, info["CFBundleVersion"])
-    feed = "https://github.com/airshiplabs/wield/releases/latest/download/appcast.xml"
-    evidence.check(name, "the app checks the HTTPS feed quietly", info["SUFeedURL"] == feed
-                   and info["SUEnableAutomaticChecks"] is False and info["SUAllowsAutomaticUpdates"] is False,
-                   feed, info["SUFeedURL"])
-    source = plistlib.loads((harness.ROOT / "Resources/Info.plist").read_bytes())
-    key = info["SUPublicEDKey"]
-    size = len(base64.b64decode(key, validate=True))
-    evidence.check(name, "the bundle contains Wield's 32-byte Sparkle public key",
-                   key == source["SUPublicEDKey"] and size == 32, "32 bytes matching Resources/Info.plist",
-                   f"{size} bytes, matches source: {key == source['SUPublicEDKey']}")
-    framework = app / "Contents/Frameworks/Sparkle.framework"
-    for helper in ["", "XPCServices/Installer.xpc", "XPCServices/Downloader.xpc", "Autoupdate", "Updater.app"]:
-        path = framework / "Versions/Current" / helper if helper else framework
-        harness.run("codesign", "--verify", "--strict", path)
-        rights = harness.run("codesign", "-d", "--entitlements", "-", "--xml", path).stdout
-        evidence.check(name, (helper or "Sparkle.framework") + " signed without Wield's microphone entitlement",
-                       "com.apple.security.device.audio-input" not in rights, "no microphone", rights or "none")
+    sparkle.check_bundle(evidence, name, app, info)
+    for bundle, expected in [(app, "com.airshiplabs.wield"), (harness.WIELD_APP, "com.airshiplabs.wield.verify")]:
+        identifier = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())["CFBundleIdentifier"]
+        signature = harness.run("codesign", "-dv", bundle).stderr
+        signed_ids = re.findall(r"^Identifier=(.+)$", signature, re.MULTILINE)
+        evidence.check(name, f"{expected} in Info.plist and signature",
+                       identifier == expected and signed_ids == [expected],
+                       [expected, expected], [identifier, *signed_ids])
     markers = [
         "WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio",
         "--verify-voice-ui", "--verify-about-window", "verify-grounding", "voice_integration", "verify-guide-overlay",

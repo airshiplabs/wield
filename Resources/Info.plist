@@ -26,6 +26,8 @@
     <false/>
     <key>SUAllowsAutomaticUpdates</key>
     <false/>
+    <key>SUAllowsPackageUpdates</key>
+    <false/>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

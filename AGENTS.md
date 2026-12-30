@@ -204,7 +204,7 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   touched only while holding that lock.
 - A change a user of the app would notice gets a bullet under
   `## [Unreleased]` in `CHANGELOG.md`, in the same pull request.
-- Sparkle 2.11.0 for signed updates is the only third-party dependency.
+- Sparkle 2.11.1 for signed updates is the only third-party dependency.
   Only the Wield target links it. WieldCore stays dependency-free.
 - Test hooks and TraceFile launches never start Sparkle. Only explicit
   user actions may activate Settings, About or a manual update check.

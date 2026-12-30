@@ -27,11 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var askHotKeyToken: HotKeyCenter.Token?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        do {
-            try MCPBridge.start(reader: reader)
-        } catch {
-            Log.app.error("MCP listener unavailable")
-        }
+        do { try MCPBridge.start(reader: reader) }
+        catch { Log.app.error("MCP: \(String(describing: error), privacy: .public)") }
         updater.start { [weak self] in self?.checkForUpdates() }
         appState.onUpdateChange = { [weak self] in
             guard let self else { return }

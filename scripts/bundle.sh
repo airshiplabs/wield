@@ -16,6 +16,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="${root}/build"
 executable=Wield
+bundle_id=com.airshiplabs.wield
 scratch="$root/.build"
 set --
 if [ -n "${WIELD_PACKAGE_TEST_DIR:-}" ]; then
@@ -26,6 +27,7 @@ fi
 if [ -n "${WIELD_TEST_HOOKS:-}" ]; then
     out="${root}/build/verify"
     executable=WieldVerify
+    bundle_id=com.airshiplabs.wield.verify
     scratch="$root/.build/verify"
     set -- --scratch-path "${root}/.build/verify" -Xswiftc -DWIELD_TEST_HOOKS
 fi
@@ -94,6 +96,7 @@ done
 
 cp "${root}/Resources/Info.plist" "$plist"
 cp "${root}/Resources/AppIcon.icns" "${app}/Contents/Resources/AppIcon.icns"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${bundle_id}" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable ${executable}" "$plist"
 
 plutil -replace CFBundleShortVersionString -string "$version" "$plist"
@@ -125,6 +128,6 @@ for helper in XPCServices/Installer.xpc XPCServices/Downloader.xpc Autoupdate Up
     codesign --verify --strict "$base/$helper"
 done
 codesign "$@" "$framework"
-codesign "$@" --identifier com.airshiplabs.wield --entitlements "${root}/Resources/Wield.entitlements" "$app"
+codesign "$@" --identifier "$bundle_id" --entitlements "${root}/Resources/Wield.entitlements" "$app"
 codesign --verify --deep --strict "$app"
 echo "$app"
