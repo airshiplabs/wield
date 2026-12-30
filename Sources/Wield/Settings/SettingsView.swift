@@ -22,7 +22,10 @@ struct SettingsView: View {
         case "Voice": VoiceSettings(appState: appState)
         case "Agents":
             if let agents { AgentsSettingsView(model: agents) }
-            else { Text("Agent settings unavailable.") }
+            else {
+                Text("Agent settings unavailable.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         case "Activity": ActivitySettingsView(activity: appState.activity)
         default: general
         }
@@ -63,7 +66,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Shortcut") {
+            Section("Shortcuts and input") {
                 HotKeyRecorder(title: "Point mode", combo: appState.hotKey) { new in
                     if appState.voice.conflicts(new) { appState.hotKeyError = "Voice already uses this shortcut." }
                     else { appState.hotKey = new }
@@ -78,9 +81,6 @@ struct SettingsView: View {
                 if let askHotKeyError = appState.askHotKeyError {
                     Text(askHotKeyError).font(.caption).foregroundStyle(.red)
                 }
-            }
-
-            Section("Input") {
                 Picker("Start the chat with", selection: $appState.defaultInputMode) {
                     ForEach(InputMode.allCases, id: \.self) { mode in
                         Text(mode.title).tag(mode)

@@ -23,8 +23,15 @@ struct AgentsSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Section {
-                TextField("Agent name", text: $model.customName, prompt: Text("e.g. my-agent"))
-                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Text("Agent name")
+                    Spacer()
+                    TextField("Agent name", text: $model.customName, prompt: Text("e.g. my-agent"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: 264)
+                }
                 if validName { row(.custom, id: name) }
             } header: {
                 Text("Custom MCP agent")

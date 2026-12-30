@@ -70,7 +70,7 @@ import WieldCore
             let key = "settings-\(mode)-expanded"
             results[key] = try await probe.capture(key, ocr: true)
         }
-        results["reopen"] = probe.reopenActivity()
+        for (key, passed) in try await probe.navigation() { results[key] = passed }
         let other = AgentsModel(directory: model.store.directory, home: home, executable: URL(fileURLWithPath: "/bin/false"))
         other.discover()
         results["timeout"] = model.status(agent, now: .now.addingTimeInterval(61)) == "Needs attention"

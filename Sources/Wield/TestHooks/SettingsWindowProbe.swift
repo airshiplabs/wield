@@ -9,7 +9,7 @@ import Vision
     private let root: URL
     private let tabs = ["General", "Voice", "Agents", "Activity"]
 
-    init(root: URL, agents: AgentsModel? = nil) {
+    init(root: URL, agents: AgentsModel? = AgentsModel.current()) {
         self.root = root
         window = controller.prepare(appState: state, agents: agents)
         Desktop.show(window)
@@ -21,12 +21,43 @@ import Vision
               NSApp.sendAction(action, to: controller, from: item) else { throw ControlError(tab) }
     }
 
-    func reopenActivity() -> Bool {
-        window.close()
+    private var passive: Bool {
+        window.isVisible && window.level == Headless.level && window.ignoresMouseEvents
+            && !window.isKeyWindow && !NSApp.isActive && Headless.windowsInView.isEmpty
+    }
+
+    // Exercise the same programmatic route as the Activity window.
+    private func showActivity() -> Bool {
         state.settingsTab = "Activity"
         controller.show(appState: state)
-        return window.isVisible && window.toolbar?.selectedItemIdentifier?.rawValue == "Activity"
+        return passive && window.toolbar?.selectedItemIdentifier?.rawValue == "Activity"
             && window.contentView.map { (240...310).contains($0.bounds.height) } == true
+    }
+
+    func navigation() async throws -> [String: Bool] {
+        guard Headless.isOn, let visible = window.screen?.visibleFrame else { throw ControlError("Headless only") }
+        var results = ["openActivity": showActivity()]
+        let top = window.frame.maxY
+        try select("Agents")
+        results["top"] = abs(window.frame.maxY - top) <= 1
+        window.close()
+        results["reopen"] = showActivity()
+        window.setFrameOrigin(CGPoint(x: window.frame.minX, y: visible.minY))
+        try select("General")
+        results["bottom"] = abs(window.frame.minY - visible.minY) <= 1 && visible.contains(window.frame) && passive
+
+        let fallback = SettingsWindowProbe(root: root, agents: nil)
+        defer { fallback.window.close() }
+        try fallback.select("Agents")
+        try await Task.sleep(for: .milliseconds(200))
+        fallback.window.contentView?.layoutSubtreeIfNeeded()
+        results["unavailable"] = fallback.passive && fallback.window.toolbar?.visibleItems?.map(\.label) == tabs
+            && fallback.window.contentView?.bounds.size == CGSize(width: 540, height: 446)
+        fallback.state.settingsTab = "Unknown"
+        _ = fallback.controller.prepare(appState: fallback.state)
+        results["unknown"] = fallback.state.settingsTab == "General"
+            && fallback.window.toolbar?.selectedItemIdentifier?.rawValue == "General"
+        return results
     }
 
     func capture(_ name: String, ocr: Bool = false, compact: Bool = false) async throws -> Bool {
@@ -53,9 +84,7 @@ import Vision
             "General": 560...650, "Voice": 490...570, "Agents": 410...460, "Activity": 240...310,
         ]
         let gap = scroll.contentView.bounds.height - document.bounds.height
-        let safe = !Headless.isOn || (window.level == Headless.level && window.ignoresMouseEvents
-            && !window.isKeyWindow && !NSApp.isActive && Headless.windowsInView.isEmpty)
-        guard safe, window.isVisible, visible.contains(window.frame),
+        guard !Headless.isOn || passive, window.isVisible, visible.contains(window.frame),
               heights[state.settingsTab]?.contains(content.bounds.height) == true,
               document.bounds.width <= content.bounds.width,
               !compact || (-10...18).contains(gap) else { return false }

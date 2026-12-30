@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController: NSObject, NSToolbarDelegate {
     private static let panes: [(name: String, symbol: String, height: CGFloat)] = [
-        ("General", "gearshape", 630), ("Voice", "mic", 520),
+        ("General", "gearshape", 580), ("Voice", "mic", 520),
         ("Agents", "person.2", 446), ("Activity", "clock", 270),
     ]
     private let identifiers = panes.map { NSToolbarItem.Identifier($0.name) }
@@ -17,13 +17,13 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
         Desktop.giveKeys(to: window)
     }
 
-    func prepare(appState: AppState, agents: AgentsModel? = nil) -> NSWindow {
+    func prepare(appState: AppState, agents: AgentsModel? = AgentsModel.current()) -> NSWindow {
         if let window {
             select(appState.settingsTab)
             return window
         }
         state = appState
-        let created = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 540, height: 630),
+        let created = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 540, height: 580),
                                styleMask: [.titled, .closable], backing: .buffered, defer: false)
         created.title = "Wield Settings"
         created.isReleasedWhenClosed = false
@@ -32,7 +32,7 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
         toolbar.displayMode = .iconAndLabel
         created.toolbarStyle = .preference
         created.toolbar = toolbar
-        created.contentView = NSHostingView(rootView: SettingsView(appState: appState, agents: agents ?? AgentsModel.current()))
+        created.contentView = NSHostingView(rootView: SettingsView(appState: appState, agents: agents))
         window = created
         select(appState.settingsTab)
         created.center()
@@ -59,9 +59,10 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
     }
 
     private func select(_ name: String) {
-        guard let window, let pane = Self.panes.first(where: { $0.name == name }) else { return }
-        state?.settingsTab = name
-        window.toolbar?.selectedItemIdentifier = NSToolbarItem.Identifier(name)
+        guard let window else { return }
+        let pane = Self.panes.first { $0.name == name } ?? Self.panes[0]
+        state?.settingsTab = pane.name
+        window.toolbar?.selectedItemIdentifier = NSToolbarItem.Identifier(pane.name)
         var frame = window.frameRect(forContentRect: CGRect(x: 0, y: 0, width: 540, height: pane.height))
         let visible = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
         if let visible { frame.size.height = min(frame.height, visible.height) }

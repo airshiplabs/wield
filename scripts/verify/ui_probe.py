@@ -67,6 +67,11 @@ def agents_settings(evidence):
     headless_ui(evidence, "agents_settings", {
         **{key: f"{key} fits the native four-item preferences toolbar and content" for key in settings_captures()},
         "form": "the Agents pane discovers all fixture clients without activation",
+        "openActivity": "the open window follows Activity without activation",
+        "top": "changing pane height keeps the top edge in place",
+        "bottom": "growing at the bottom of the screen keeps all of General visible",
+        "unavailable": "unavailable agent settings preserve the window size and four toolbar items",
+        "unknown": "unknown panes fall back to General in both state and toolbar",
         "reopen": "reopening Settings from Activity selects and sizes the existing window",
         "registered": "the registered agent renders in Settings",
         "passive": "opening Agents leaves every client config and credential directory untouched",
