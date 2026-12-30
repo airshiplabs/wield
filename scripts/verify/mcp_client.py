@@ -1,5 +1,6 @@
 """JSON-RPC client for the headless Wield verifier."""
 import json
+import re
 import select
 import subprocess
 
@@ -43,9 +44,12 @@ class Client:
         self.process.stdin.write(request(method, params, self.number))
         self.process.stdin.flush()
 
-    def require_pending(self):
+    def require_pending(self, root):
         if select.select([self.process.stdout], [], [], 0)[0]:
             result = self.reply()["result"]
+            for line in (root / "wield.err").read_text(errors="replace").splitlines():
+                if re.fullmatch(r"point_stage=[a-zA-Z0-9_= .-]+", line):
+                    print(line, flush=True)
             for reason in ("Target unavailable", "secure-field", "Physical approval required", "Window changed or look required"):
                 if result["isError"] and result["content"][0]["text"] == reason:
                     raise harness.Failure("Before approval: " + reason)
