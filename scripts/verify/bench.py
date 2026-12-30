@@ -239,6 +239,14 @@ def main():
         raise harness.Failure("commit the code before recording results")
     runner = build()
     samples = bundle()
+    if args.write_results:
+        # Let compilation load settle before starting the measurement window.
+        deadline = time.monotonic() + 120
+        while os.getloadavg()[0] >= 15:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(1, remaining))
     loads.clear()  # The preflight sample precedes compilation.
     check_load()
     done = threading.Event()
