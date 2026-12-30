@@ -50,10 +50,14 @@ class Controls(unittest.TestCase):
         self.assertFalse(badge(marked, marked, 0, 0))
 
     def test_indicators(self):
-        rows = [("Accessibility", .8), ("Turn On…", .8), ("Screen Recording", .7), ("On", .7)]
+        rows = [("Accessibility", .8), ("Turn On…", .8), ("Screen Recording", .7), ("• On", .7)]
         for title, granted in (("Accessibility", False), ("Screen Recording", True)):
             self.assertTrue(indicator(rows, title, granted))
             self.assertFalse(indicator(rows, title, not granted))
+
+        for label in ("On", "✓ On", "Turn On…", "Not On", "Off", ""):
+            visible = [("Accessibility", .5), (label, .5)]
+            self.assertEqual(indicator(visible, "Accessibility", True), label in ("On", "✓ On"))
 
     def test_occlusion(self):
         state = dict(occluded=True, buttonPresses=0, button={"point": {"x": 5, "y": 5}},

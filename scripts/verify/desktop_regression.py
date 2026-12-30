@@ -234,7 +234,8 @@ def indicator(rows, title, granted):
             if abs(float(y) - float(pos)) > 0.015:
                 continue
             value = text.strip(" ….")
-            on = value.lstrip("✓✔☑︎○◉© ") == "On"
+            # Vision can read the green checkmark as a bullet.
+            on = value.endswith("On") and not any(c.isalnum() for c in value[:-2])
             if (granted and on) or (not granted and value == "Turn On"):
                 return True
     return False
