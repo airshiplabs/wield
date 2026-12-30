@@ -45,7 +45,7 @@ enum MCPBridge {
                 guard LocalLines.send(Data(token.utf8), to: fd) else { return fail("Connection closed") }
             }
             guard let socket, LocalLines.send(request, to: socket),
-                  let reply = replies.next(socket, limit: 4 << 20, allowEmpty: true)
+                  let reply = replies.next(socket, limit: MCPProtocol.replyLimit, allowEmpty: true)
             else { return fail("Connection closed") }
             if reply.isEmpty { continue } // internal acknowledgement of a notification
             guard let object = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],

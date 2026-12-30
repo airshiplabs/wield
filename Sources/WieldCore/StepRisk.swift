@@ -289,10 +289,7 @@ public enum StepRisk {
                       !SensitiveApps.contains(bundleIdentifier: bundle, name: name) else { return refused }
                 return .ask(reason: "Changing apps requires a fresh view. " + onlyThisStep)
             case let .menu(path, bundle):
-                guard id == bundle, (2...16).contains(path.count), path.allSatisfy(ActionReply.validName) else { return refused }
-                if path.contains(where: { MenuCommand(title: $0).requiresHardwareApproval }) {
-                    return .ask(reason: "This menu command may be destructive. " + onlyThisStep)
-                }
+                return menuApproval(path: path, bundle: bundle, target: target)
             case .windowLayout, .scroll, .key: break
             default: return refused
             }

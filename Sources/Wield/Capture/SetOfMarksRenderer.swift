@@ -35,3 +35,28 @@ enum SetOfMarksRenderer {
                              topLeftRect: window.bounds, coverage: .window)
     }
 }
+
+extension SetOfMarksRenderer {
+    /// Reserve room for base64, metadata and a request ID up to 1 MiB.
+    static func mcpPicture(_ window: RedactedWindow, controls: [WindowScan.Control]) -> ScreenPicture? {
+        guard let picture = picture(window, controls: controls) else { return nil }
+        let limit = 2 << 20
+        if picture.png.count <= limit { return picture }
+        guard let image = NSBitmapImageRep(data: picture.png)?.cgImage else { return nil }
+        var width = image.width, height = image.height
+        while max(width, height) > 1 {
+            width = max(1, width / 2)
+            height = max(1, height / 2)
+            guard let bitmap = RedactedWindow.bitmap(width, height) else { return nil }
+            bitmap.interpolationQuality = .high
+            bitmap.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let scaled = bitmap.makeImage(),
+                  let png = NSBitmapImageRep(cgImage: scaled).representation(using: .png, properties: [:]) else { return nil }
+            if png.count <= limit {
+                return ScreenPicture(png: png, pixelWidth: width, pixelHeight: height,
+                                     topLeftRect: window.bounds, coverage: .window)
+            }
+        }
+        return nil
+    }
+}

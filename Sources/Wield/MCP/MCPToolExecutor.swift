@@ -3,15 +3,15 @@ import WieldCore
 
 @MainActor final class MCPToolExecutor {
     private static var owners = MCPPolicy.Owners()
-    private let agent: MCPPolicy.Agent
-    private let reader: ElementReader
-    private let audit: MCPAuditLog
-    private let authorized: @Sendable () -> Bool
+    let agent: MCPPolicy.Agent
+    let reader: ElementReader
+    let audit: MCPAuditLog
+    let authorized: @Sendable () -> Bool
     private let watcher = InputWatcher()
     private var view: MCPWindow?
-    private var grant: MCPPolicy.Grant?
+    var grant: MCPPolicy.Grant?
     private var changed = false
-    private var paused = false
+    var paused = false
     private var running: Task<Bool, Never>?
 
     private func pause() {
@@ -24,10 +24,10 @@ import WieldCore
         watcher.start(onInput: { [weak self] _ in self?.pause() },
                       onKeysHidden: { [weak self] hidden in if hidden { self?.pause() } })
     }
-    nonisolated private static var now: TimeInterval { Date.now.timeIntervalSince1970 }
-    private var budget = MCPPolicy.TaskBudget(start: MCPToolExecutor.now)
+    nonisolated static var now: TimeInterval { Date.now.timeIntervalSince1970 }
+    private(set) var budget = MCPPolicy.TaskBudget(start: MCPToolExecutor.now)
     #if WIELD_TEST_HOOKS
-    private let directory: URL
+    let directory: URL
     #endif
 
     init(agent: MCPPolicy.Agent, reader: ElementReader, directory: URL, authorized: @escaping @Sendable () -> Bool) {
@@ -40,7 +40,7 @@ import WieldCore
         #endif
     }
 
-    private var front: NSRunningApplication? {
+    var front: NSRunningApplication? {
         #if WIELD_TEST_HOOKS
         if let pid = Headless.fixturePID {
             if FileManager.default.fileExists(atPath: directory.appendingPathComponent("switch").path) { return nil }
@@ -52,7 +52,7 @@ import WieldCore
         return NSWorkspace.shared.frontmostApplication
     }
 
-    private func denied(_ call: MCPCall, _ reason: String, bundle: String) -> MCPResult {
+    func denied(_ call: MCPCall, _ reason: String, bundle: String) -> MCPResult {
         if call.tool == .look { invalidate() }
         do {
             try audit.append(agent: agent.id, bundle: bundle, kind: call.tool,
@@ -68,7 +68,7 @@ import WieldCore
             return denied(call, "No front app", bundle: "-")
         }
         if view?.capture.pid != app.processIdentifier || view?.bundle != bundle { invalidate() }
-        if let reason = agent.denial(bundle: bundle, name: name, writing: call.tool != .look) {
+        if let reason = agent.denial(bundle: bundle, name: name, writing: !call.tool.readOnly) {
             return denied(call, reason, bundle: bundle)
         }
         guard (call.arguments["app"] as? String ?? bundle) == bundle else {
@@ -86,6 +86,18 @@ import WieldCore
               await reader.stillFront(view) else {
             invalidate()
             return denied(call, "Window changed or look required", bundle: bundle)
+        }
+        if call.tool == .screenshot {
+            if let reason = budget.consume(agent, now: Self.now) { return denied(call, reason, bundle: bundle) }
+            guard screenRecording else { return denied(call, "Screen Recording permission required", bundle: bundle) }
+            guard authorized(), let result = await screenshot(view, annotated: call.arguments["annotated"] as? Bool == true),
+                  authorized(), !budget.expired(agent, now: Self.now) else {
+                return denied(call, "Capture unavailable. Run look again.", bundle: bundle)
+            }
+            do {
+                try audit.append(agent: agent.id, bundle: bundle, kind: .screenshot, control: nil, verdict: .auto)
+            } catch { return MCPResult("Audit unavailable", failed: true) }
+            return result
         }
         let batch = call.tool == .batch
         #if WIELD_TEST_HOOKS
@@ -147,6 +159,17 @@ import WieldCore
     }
     #endif
 
+    func ask(_ view: MCPWindow, action: String, session: Bool) async -> Bool {
+        #if WIELD_TEST_HOOKS
+        if Headless.fixturePID == view.capture.pid {
+            await holdForVerification("hold-approval")
+            let path = directory.appendingPathComponent(session ? "allow-ordinary" : "allow-once")
+            return unlink(path.path) == 0
+        }
+        #endif
+        return await MCPApproval().ask(agent: agent.id, app: view.bundle, action: action, session: session)
+    }
+
     private func invalidate() {
         grant = nil
         view = nil
@@ -157,6 +180,16 @@ import WieldCore
         guard authorized(), let window = await reader.mcpWindow(pid: pid, bundle: bundle,
             title: call.arguments["window"] as? String, limit: call.arguments["max_elements"] as? Int ?? 250),
             authorized(), !budget.expired(agent, now: Self.now) else {
+            return denied(call, "Window unavailable", bundle: bundle)
+        }
+        let mode = call.arguments["ocr"] as? String ?? "auto"
+        var tokens: [OCRMerge.Token]?
+        if mode == "always" || (mode == "auto" && window.controls.filter({ !$0.isSecure }).count < 3 && screenRecording) {
+            guard screenRecording else { return denied(call, "Screen Recording permission required", bundle: bundle) }
+            tokens = await recognize(window)
+            if mode == "always", tokens == nil { return denied(call, "OCR unavailable", bundle: bundle) }
+        }
+        guard await reader.stillFront(window), authorized(), !budget.expired(agent, now: Self.now) else {
             return denied(call, "Window unavailable", bundle: bundle)
         }
         if let previous = view, grant != nil {
@@ -170,70 +203,39 @@ import WieldCore
             return MCPResult("Audit unavailable", failed: true)
         }
         view = window
-        let elements: [[String: Any]] = window.controls.map {
-            ["id": $0.id, "kind": $0.kind.rawValue, "label": $0.label ?? "", "isSecure": $0.isSecure,
-             "registered": window.capture.context.actions.canTarget(control: $0.id)]
-        }
-        let b = window.bounds
-        return MCPResult(MCPProtocol.fenced(["app": bundle, "window": window.capture.context.windowTitle ?? "",
-            "bounds": [b.minX, b.minY, b.width, b.height], "elements": elements, "truncated": window.cut]))
-    }
-
-    private struct Plan {
-        let step: ActionStep
-        let mutation: ElementReader.Mutation?
-        let control: Int?
-    }
-
-    private func plan(_ call: MCPCall, view: MCPWindow) -> Plan? {
-        let args = call.arguments
-        var id = args["id"] as? Int
-        if let label = args["label"] as? String {
-            let matches = view.controls.filter { $0.label == label }
-            guard matches.count == 1 else { return nil }
-            id = matches[0].id
-        }
-        if let id, !view.capture.context.actions.canTarget(control: id) { return nil }
-        switch call.tool {
-        case .click:
-            guard let id else { return nil }
-            return Plan(step: .press(control: id), mutation: .click, control: id)
-        case .select:
-            guard let id, let option = args["option"] as? String else { return nil }
-            return Plan(step: .press(control: id), mutation: .select(option), control: id)
-        case .type:
-            guard let text = args["text"] as? String else { return nil }
-            return Plan(step: .type(text: text, control: id),
-                        mutation: .type(text, replace: args["replace"] as? Bool == true,
-                                        submit: args["submit"] as? Bool == true), control: id)
-        case .press:
-            guard let raw = args["key"] as? String, let key = ActionKey(rawValue: raw == "enter" ? "return" : raw)
-            else { return nil }
-            let mods = (args["modifiers"] as? [String] ?? []).compactMap(ActionKey.Modifier.init(rawValue:))
-            return Plan(step: .key(key, modifiers: Set(mods)), mutation: nil, control: nil)
-        case .scroll:
-            guard let lines = args["lines"] as? Int else { return nil }
-            let point = CGPoint(x: (args["x"] as? Int).map { CGFloat($0) } ?? view.bounds.midX,
-                                y: (args["y"] as? Int).map { CGFloat($0) } ?? view.bounds.midY)
-            guard view.bounds.contains(point) else { return nil }
-            return Plan(step: .scroll(at: point, lines: args["direction"] as? String == "up" ? -lines : lines),
-                        mutation: nil, control: nil)
-        default: return nil
-        }
+        return window.result(ocr: tokens)
     }
 
     private func perform(_ call: MCPCall, view: MCPWindow, batch: Bool) async -> MCPResult {
         func stop(_ message: String) -> MCPResult { denied(call, message, bundle: view.bundle) }
         if let reason = budget.consume(agent, now: Self.now) { return stop(reason) }
         if batch && paused { return stop("Paused by user input") }
-        guard let plan = plan(call, view: view), await reader.stillFront(view),
-              let target = await reader.readTarget(for: plan.step, in: view.capture),
-              !target.description.isSecure, target.description.place != .unread else { return stop("Target unavailable") }
+        if call.tool == .menu { return await menu(call, view: view, batch: batch) }
+        if let label = call.arguments["label"] as? String {
+            let ids = view.controls.filter { $0.label == label }.map { String($0.id) }
+            if ids.count > 1 { return stop("Ambiguous label. Matching control IDs: " + ids.joined(separator: ", ")) }
+        }
+        guard let plan = plan(call, view: view), await reader.stillFront(view) else { return stop("Target unavailable") }
+        let resolved: ActTarget?
+        if case let .click(point) = plan.step {
+            resolved = await reader.mcpPoint(point, view: view)
+        } else {
+            resolved = await reader.readTarget(for: plan.step, in: view.capture)
+        }
+        guard let target = resolved else { return stop("Target unavailable") }
+        guard !target.description.isSecure else { return stop("secure-field") }
+        guard call.tool == .clickPoint || target.description.place != .unread else { return stop("Target unavailable") }
 
         let desc = target.description
         let submit = plan.mutation?.submits == true
         var decisions = [MCPPolicy.judge(plan.step, target: desc, changed: changed)]
         var action = "\(call.tool.rawValue) • \(TextFlattening.snippet(desc.label ?? "focused control", limit: 48))"
+        if case let .click(point) = plan.step {
+            action = "Click at \(StepRisk.spot(point)) • " + TextFlattening.snippet(desc.label ?? "unnamed area", limit: 48)
+            if desc.kind == nil || desc.labels.isEmpty || desc.place == .unread {
+                decisions.append(.ask(reason: "Wield cannot identify a named control here."))
+            }
+        }
         if case let .select(option) = plan.mutation {
             guard desc.kind == .popUpButton else { return stop("Expected a pop-up button") }
             let item = StepTarget(appPID: desc.appPID, appName: desc.appName, bundleIdentifier: desc.bundleIdentifier,
@@ -272,14 +274,17 @@ import WieldCore
         if !approved {
             guard !batch else { return stop("Batch stopped before a step requiring approval") }
             grant = nil
-            guard Desktop.allowsLiveInput,
-                  await MCPApproval().ask(agent: agent.id, app: view.bundle, action: action, session: !risky)
-            else { return stop("Physical approval required") }
+            guard await ask(view, action: action, session: !risky) else { return stop("Physical approval required") }
+            guard await reader.recheck(target, step: plan.step, view: view),
+                  front?.processIdentifier == pid else { return stop("Target changed during approval") }
             paused = false
             if !risky {
                 grant = MCPPolicy.Grant(pid: pid, start: Self.now)
                 _ = grant?.use(pid: pid, now: Self.now)
             }
+        }
+        if approved, call.arguments["label"] != nil, !(await reader.recheck(target, step: plan.step, view: view)) {
+            return stop("Target changed during approval")
         }
         if submit, let reason = budget.consume(agent, now: Self.now) { return stop(reason) }
         guard authorized(), !budget.expired(agent, now: Self.now) else { return stop("Authorization expired") }
@@ -291,6 +296,10 @@ import WieldCore
         let work = Task { @MainActor in
             await self.apply(plan, to: target, view: view)
         }
+        return await finish(work, call: call, view: view, changesForm: MCPPolicy.changesForm(plan.step, target: desc))
+    }
+
+    func finish(_ work: Task<Bool, Never>, call: MCPCall, view: MCPWindow, changesForm: Bool) async -> MCPResult {
         running = work
         watch()
         let completed = await work.value
@@ -301,7 +310,7 @@ import WieldCore
         guard completed else {
             return MCPResult("Step unconfirmed. Check the window before retrying.", failed: true)
         }
-        if MCPPolicy.changesForm(plan.step, target: desc) { changed = true }
+        if changesForm { changed = true }
         return MCPResult("\(call.tool.rawValue): done")
     }
 
@@ -326,6 +335,12 @@ import WieldCore
         }
         do {
             switch plan.step {
+            case let .click(point):
+                guard try await InputPoster.move(to: point) == nil,
+                      await reader.mcpMatches(target, step: plan.step, view: view),
+                      front?.processIdentifier == view.capture.pid, authorized(), Self.now < deadline,
+                      !Task.isCancelled else { return false }
+                return try await InputPoster.click(at: point) == nil
             case let .key(key, modifiers):
                 return try await InputPoster.press(key, modifiers: modifiers, into: view.capture.pid) == nil
             case let .scroll(point, lines):

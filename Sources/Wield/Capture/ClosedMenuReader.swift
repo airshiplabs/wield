@@ -1,10 +1,11 @@
 import AppKit
+import os
 import WieldCore
 
 /// All cursor state and AX objects are confined to the supplied reader's queue.
 /// The coordinator increments menuVersion on invalidation. Keep only the active menu.
 final class ClosedMenuReader: @unchecked Sendable {
-    struct Entry: Sendable {
+    struct Entry: Sendable, Equatable {
         let path: [String]
         let command: MenuCommand
     }
@@ -91,11 +92,33 @@ final class ClosedMenuReader: @unchecked Sendable {
         }
     }
 
-    /// Never press cached AX handles. Risky paths require a live voice approval for this exact command.
+    func pressMCPItem(_ entry: Entry, view: MCPWindow, authorized: @escaping @Sendable () -> Bool) async -> Bool {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await press(path: entry.path, pid: view.capture.pid) { [reader] item in
+                reader.current(view) && self.shortcut(item) == entry.command.shortcut
+                    && authorized() && !cancelled.withLock { $0 }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+
+    /// Never press cached AX handles. Check the exact command immediately before AXPress.
     func pressMenuItem(path: [String], pid: pid_t, approval: VoiceAuthorization? = nil, scan: WindowScan? = nil) async -> Bool {
-        await reader.onQueue { [self] in
+        guard approval != nil || !path.contains(where: { MenuCommand(title: $0).requiresHardwareApproval }) else { return false }
+        return await press(path: path, pid: pid) { [reader] _ in
+            guard let approval else { return true }
+            guard let scan, reader.matchesOnQueue(scan),
+                  let app = reader.activeApplication(pid: pid)?.1.bundleIdentifier else { return false }
+            return approval.permits(.menu(path: path, appBundleID: app), pid: pid)
+        }
+    }
+
+    private func press(path: [String], pid: pid_t, permitted: @escaping @Sendable (AXUIElement) -> Bool) async -> Bool {
+        guard !Task.isCancelled else { return false }
+        return await reader.onQueue { [self] in
             guard path.count >= 2, path.count <= 16,
-                  approval != nil || !path.contains(where: { MenuCommand(title: $0).requiresHardwareApproval }),
                   let root = menuBar(pid), let cursor, cursor.pid == pid, cursor.root == root,
                   cursor.snapshot.entries.filter({ $0.path == path }).count == 1 else { return false }
             var parent = root
@@ -110,11 +133,7 @@ final class ClosedMenuReader: @unchecked Sendable {
                     guard nested.isEmpty, reader.string(item, kAXRoleAttribute) == kAXMenuItemRole,
                           reader.copy(item, kAXEnabledAttribute) as? Bool == true,
                           menuBar(pid) == root, reader.string(item, kAXTitleAttribute) == name else { return false }
-                    if let approval {
-                        guard let scan, reader.matchesOnQueue(scan),
-                              let app = reader.activeApplication(pid: pid)?.1.bundleIdentifier,
-                              approval.permits(.menu(path: path, appBundleID: app), pid: pid) else { return false }
-                    }
+                    guard permitted(item) else { return false }
                     self.cursor = nil
                     return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
                 }

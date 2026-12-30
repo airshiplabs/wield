@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- MCP agents can request a masked window screenshot with numbered controls,
+  read painted text with Vision, click a point or choose a menu command.
+  Wield lists ambiguous matches and rechecks targets after approval.
+
 - Use the Voice menu or a Hold-to-Talk or Toggle shortcut to ask about the
   active window. Guide shows where to look. Act previews each change and
   requires a physical click before it runs. Set permissions and spoken
