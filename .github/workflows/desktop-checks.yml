@@ -78,6 +78,10 @@ jobs:
           approvals.write_bytes(plistlib.dumps({**existing, **{app.as_uri() + "/": approval for app in apps}}))
           subprocess.run(["killall", "replayd"], check=False)
       - run: make verify-app
+      - name: Verify headless MCP agent lifecycle
+        run: |
+          python3 scripts/verify/mcp_lifecycle_neg.py
+          env -u WIELD_TAKE_DESKTOP python3 scripts/verify/mcp_lifecycle.py
       - name: Run make e2e
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
