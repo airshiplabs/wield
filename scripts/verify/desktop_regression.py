@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite B. Build with scripts/verify/build.sh. Live input requires the desktop permit."""
+"""Suite B. Live input requires the desktop permit."""
 import base64
 from contextlib import nullcontext
 import ctypes as ct
@@ -196,6 +196,7 @@ def live(e, session, directory, probe, token, suffix):
             client.send("tools/call", {"name": "click_point", "arguments": target})
 
             def challenge():
+                client.require_pending()
                 reply = probe.send("approval")
                 return reply if "once" in reply else None
 

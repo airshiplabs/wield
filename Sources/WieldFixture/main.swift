@@ -110,24 +110,30 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var menuPressed = false
     private var cover: NSPanel?
+    private var covered = false
 
     @objc private func updateCover() {
         let flag = framesURL.deletingLastPathComponent().appendingPathComponent("occlude")
         let wanted = FileManager.default.fileExists(atPath: flag.path)
-        guard wanted != (cover != nil) else { return }
-        if wanted {
-            let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
+        guard wanted != covered || wanted != (cover != nil) else { return }
+        let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
+        if wanted && cover == nil {
             let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
+            panel.animationBehavior = .none
             panel.level = .floating
             panel.backgroundColor = .gray
             panel.isOpaque = true
             panel.orderFrontRegardless()
             cover = panel
-        } else {
+        } else if !wanted {
             cover?.orderOut(nil)
             cover = nil
         }
+        // orderOut can return before the window server exposes the button.
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        guard NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0) == (cover ?? window).windowNumber else { return }
+        covered = wanted
         writeFrames()
     }
 
@@ -298,7 +304,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let frames: [String: Any] = [
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "active": NSApp.isActive,
-            "occluded": cover?.isVisible == true,
+            "occluded": covered,
             "occluder": json(topLeft(cover?.frame ?? .zero)),
             "buttonPresses": buttonPresses,
             "menuPressed": menuPressed,
