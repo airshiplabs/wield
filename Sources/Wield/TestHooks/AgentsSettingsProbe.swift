@@ -53,6 +53,8 @@ import WieldCore
         results["issue"] = try MCPPolicy.authenticate(token, in: model.store.list()) == agent
             && agent.readOnly && agent.apps.isEmpty && !unchanged()
         try await render("agents-registered")
+        model.expandedID = agent.id
+        try await render("agents-permissions")
         model.disconnect(.codex, agent: agent)
         results["revoke"] = try MCPPolicy.authenticate(token, in: model.store.list()) == nil
             && unchanged() && !files.fileExists(atPath: tokenURL.path)

@@ -9,6 +9,7 @@ import WieldCore
     var agents: [Agent] = []
     var installed: Set<AgentClient> = []
     var applications: [String: String] = [:]
+    var expandedID: String?
     var notice: String?
     var loaded = false
 
@@ -68,11 +69,13 @@ import WieldCore
             agents.append(agent)
             do {
                 try patcher.install(client, token: token, manual: manual)
+                if manual { expandedID = agent.id }
                 notice = manual ? "Copy the snippet into your client’s MCP settings, then restart it." :
                     "Restart \(client.title) to connect."
             } catch {
                 try store.revoke(agent)
                 agents.removeAll { $0 == agent }
+                expandedID = agent.id
                 notice = manual ? "Can’t save the private token file." :
                     "Couldn’t register \(client.title). Check its config or choose manual setup."
             }

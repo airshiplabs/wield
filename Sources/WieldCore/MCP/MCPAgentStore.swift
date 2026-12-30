@@ -2,7 +2,7 @@ import Foundation
 
 public struct MCPAgentStore: Sendable {
     public typealias Agent = MCPPolicy.Agent
-    public enum Failure: Error { case invalid, stale }
+    public enum Failure: Error { case invalid, stale, busy }
     public let directory: URL
     private var file: URL { directory.appendingPathComponent("agents.json") }
 
@@ -20,17 +20,27 @@ public struct MCPAgentStore: Sendable {
         return try JSONDecoder().decode([Agent].self, from: data)
     }
 
-    private func edit(_ change: (inout [Agent]) throws -> Void) throws {
+    func withWriterLock(_ body: (Int32) throws -> Void) throws {
         try AgentFile.directory(directory, create: true)
         let fd = open(directory.appendingPathComponent(".agents.lock").path,
                       O_RDWR | O_CREAT | O_EXLOCK | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0o600)
-        guard fd >= 0 else { throw Failure.stale }
-        defer { close(fd) }
+        guard fd >= 0 else { throw Failure.busy }
+        defer {
+            // A child can still hold a copy between fork and exec.
+            _ = flock(fd, LOCK_UN)
+            close(fd)
+        }
         _ = try MCPPrivateFile.checked(fd)
-        let old = try AgentFile.read(file)
-        var agents = try decode(old)
-        try change(&agents)
-        try AgentFile.write(JSONEncoder().encode(agents), to: file, replacing: old)
+        try body(fd)
+    }
+
+    private func edit(_ change: (inout [Agent]) throws -> Void) throws {
+        try withWriterLock { _ in
+            let old = try AgentFile.read(file)
+            var agents = try decode(old)
+            try change(&agents)
+            try AgentFile.write(JSONEncoder().encode(agents), to: file, replacing: old)
+        }
     }
 
     public func issue(id: String, readOnly: Bool = true, apps: Set<String> = [],

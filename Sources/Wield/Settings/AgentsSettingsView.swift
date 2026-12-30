@@ -58,14 +58,16 @@ private struct AgentRow: View {
     let client: AgentClient
     let original: MCPPolicy.Agent?
     @State var draft: MCPPolicy.Agent
-    @State private var expanded = false
+    private var expanded: Binding<Bool> {
+        Binding(get: { model.expandedID == draft.id }, set: { model.expandedID = $0 ? draft.id : nil })
+    }
     @State private var duration = -1
     @State private var checkingSince = Date.now
 
     private var canInstall: Bool { model.installed.contains(client) && client.automatic }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: expanded) {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 if original?.expired == true {
                     Text("Expired. Disconnect and set up again to restore access.")
@@ -78,7 +80,8 @@ private struct AgentRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(client == .custom ? draft.id : client.title).fontWeight(.medium)
                     let scope = original ?? draft
-                    Text("\(scope.readOnly ? "Read-only" : "Write access") · \(scope.apps.count) apps allowed")
+                    let count = scope.apps.count
+                    Text("\(scope.readOnly ? "Read-only" : "Write access") · \(count) \(count == 1 ? "app" : "apps") allowed")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -91,11 +94,11 @@ private struct AgentRow: View {
                     Button("Connect") { connect(manual: false) }
                 } else {
                     if client != .custom && !model.installed.contains(client) { Text("Not installed").font(.caption) }
-                    Button("Manual setup") { expanded = true }
+                    Button("Manual setup") { expanded.wrappedValue = true }
                 }
             }
         }
-        .onChange(of: expanded) { if expanded { model.findApps() } }
+        .onChange(of: expanded.wrappedValue, initial: true) { if expanded.wrappedValue { model.findApps() } }
         .onChange(of: original) {
             if let original { draft = original }
             duration = -1

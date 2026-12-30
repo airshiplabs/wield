@@ -48,6 +48,19 @@ struct MCPAgentStoreTests {
         try store.revoke(expired)
     }
 
+    @Test func lockEndsWithEditEvenWhileAnotherProcessHoldsACopy() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        var copy: Int32 = -1
+        defer { if copy >= 0 { close(copy) } }
+        try store.withWriterLock { fd in
+            copy = dup(fd)
+            try #require(copy >= 0)
+            #expect(throws: MCPAgentStore.Failure.busy) { try store.issue(id: "overlap") }
+        }
+        let issued = try store.issue(id: "next")
+        #expect(try store.list() == [issued.agent])
+    }
+
     @Test func refusesUnsafeOrInvalidFiles() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         _ = try store.issue(id: "one")
