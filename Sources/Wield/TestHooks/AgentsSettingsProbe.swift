@@ -26,11 +26,14 @@ import WieldCore
         func unchanged() throws -> Bool {
             try fixtures.allSatisfy { try Data(contentsOf: $0.key) == $0.value }
         }
+        // Match the app and the window so the native toolbar draws in the same appearance.
+        let original = NSApp.appearance
+        defer { NSApp.appearance = original }
         let probe = SettingsWindowProbe(root: directory, agents: model)
         defer { probe.window.close() }
         var results = [String: Bool]()
         for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            probe.window.appearance = NSAppearance(named: appearance)
+            NSApp.appearance = NSAppearance(named: appearance)
             for tab in ["General", "Voice", "Activity", "Agents"] {
                 try probe.select(tab)
                 let key = "settings-\(mode)-\(tab.lowercased())"
@@ -66,7 +69,7 @@ import WieldCore
         results["registered"] = try await probe.capture("agents-registered")
         model.expandedID = agent.id
         for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            probe.window.appearance = NSAppearance(named: appearance)
+            NSApp.appearance = NSAppearance(named: appearance)
             let key = "settings-\(mode)-expanded"
             results[key] = try await probe.capture(key, ocr: true)
         }

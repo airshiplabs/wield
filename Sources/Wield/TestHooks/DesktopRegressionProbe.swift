@@ -50,11 +50,19 @@ import WieldCore
         defer { probe.window.close() }
         let state = probe.state
         var result = [String: Bool]()
-        probe.window.appearance = NSAppearance(named: .aqua)
+        let original = NSApp.appearance
+        defer { NSApp.appearance = original }
+        NSApp.appearance = NSAppearance(named: .aqua)
         for tab in ["General", "Voice", "Agents", "Activity"] {
             try probe.select(tab)
             let rendered = try await probe.capture(tab, ocr: true)
             result[tab] = rendered && state.settingsTab == tab
+        }
+        if live && Desktop.allowsLiveInput {
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            try probe.select("Agents")
+            result["darkOffscreen"] = try await probe.capture("Agents-dark-offscreen", ocr: true)
+            result["darkLive"] = try await probe.captureLiveAgents()
         }
         let count = state.settings.connections.count
         state.add(.customCommand)

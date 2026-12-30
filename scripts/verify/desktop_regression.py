@@ -242,6 +242,17 @@ def indicator(rows, title, granted):
     return False
 
 
+def dark_toolbar(e, root, result):
+    for source, key in (("live", "darkLive"), ("offscreen", "darkOffscreen")):
+        picture = root / f"Agents-dark-{source}.png"
+        present = picture.is_file() and picture.stat().st_size > 0
+        if present:
+            shutil.copyfile(picture, e.picture_path(picture.stem))
+        visible = result.get(key) is True
+        e.check(SETTINGS, f"F02 {source} dark toolbar shows Agents", present and visible,
+                True, visible if present else "missing image")
+
+
 def run(e):
     headless = harness.headless()
     with harness.take_desktop():
@@ -281,6 +292,10 @@ def run(e):
                 for tab in tabs:
                     rows[tab] = harness.read_json(root / (tab + ".png.json"))
                     shutil.copyfile(root / (tab + ".png"), e.picture_path(tab))
+                # Keep the normalized Vision positions with the General screenshot for F03.
+                shutil.copyfile(root / "General.png.json", e.directory / "General.png.json")
+                if not headless:
+                    dark_toolbar(e, root, result)
                 rendered = {t for t in tabs if result[t] and tabs[t] in [text for text, _ in rows[t]]}
                 check(e, SETTINGS, "F02 General, Voice and Agents render",
                       {"General", "Voice", "Agents"} <= rendered)
