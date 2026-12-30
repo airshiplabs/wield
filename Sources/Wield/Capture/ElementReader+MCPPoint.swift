@@ -2,76 +2,58 @@ import AppKit
 import WieldCore
 
 extension ElementReader {
-    #if WIELD_TEST_HOOKS
-    private func tracePoint(_ stage: String) {
-        guard !Headless.isOn else { return }
-        FileHandle.standardError.write(Data(("point_stage=" + stage + "\n").utf8))
-    }
-    #endif
-
-    /// A global click can land on a floating window even when the app still has focus.
-    private func exposed(_ point: CGPoint, in view: MCPWindow) -> Bool {
+    /// A click-through overlay can precede the actual hit window in the window list.
+    @MainActor private func exposed(_ point: CGPoint, in view: MCPWindow) -> Bool {
         #if WIELD_TEST_HOOKS
         if Headless.isOn { return Headless.fixturePID == view.capture.pid }
-        tracePoint("window_list")
         #endif
-        guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else {
-            return false
-        }
-        for info in windows {
-            guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
-                  let frame = CGRect(dictionaryRepresentation: dict), frame.contains(point),
-                  info[kCGWindowAlpha as String] as? Double != 0 else { continue }
-            #if WIELD_TEST_HOOKS
-            let pid = info[kCGWindowOwnerPID as String] as? pid_t
-            let layer = info[kCGWindowLayer as String] as? Int ?? -1
-            let owner = info[kCGWindowOwnerName as String] as? String
-            let alpha = info[kCGWindowAlpha as String] as? Double ?? -1
-            let bounds = view.bounds
-            if pid == view.capture.pid {
-                tracePoint("dx=\(frame.minX - bounds.minX) dy=\(frame.minY - bounds.minY) " +
-                           "dw=\(frame.width - bounds.width) dh=\(frame.height - bounds.height)")
-            }
-            tracePoint("layer=\(layer) alpha=\(alpha) samePID=\(pid == view.capture.pid) sameFrame=\(frame == view.bounds) " +
-                       "server=\(owner == "Window Server") dock=\(owner == "Dock") own=\(pid == getpid()) " +
-                       "origin=\(frame.origin == view.bounds.origin) size=\(frame.size == view.bounds.size)")
-            #endif
-            return info[kCGWindowOwnerPID as String] as? pid_t == view.capture.pid
-                && info[kCGWindowLayer as String] as? Int == 0 && frame == view.bounds
-        }
-        return false
+        guard let height = NSScreen.screens.first?.frame.height else { return false }
+        let location = ScreenGeometry.flipped(point, primaryScreenHeight: height)
+        let hit = NSWindow.windowNumber(at: location, belowWindowWithWindowNumber: 0)
+        guard hit > 0, let id = CGWindowID(exactly: hit),
+              let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
+              windows.count == 1, let info = windows.first,
+              info[kCGWindowNumber as String] as? CGWindowID == id,
+              info[kCGWindowOwnerPID as String] as? pid_t == view.capture.pid,
+              info[kCGWindowLayer as String] as? Int == 0,
+              info[kCGWindowIsOnscreen as String] as? Bool == true,
+              let alpha = info[kCGWindowAlpha as String] as? Double, alpha > 0,
+              let dict = info[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: dict) else { return false }
+        return frame == view.bounds && frame.contains(point)
     }
 
     func mcpPoint(_ point: CGPoint, view: MCPWindow) async -> ActTarget? {
-        await onQueue { self.pointTarget(point, view: view) }
+        guard view.bounds.contains(point), await exposed(point, in: view) else { return nil }
+        return await onQueue { self.pointTarget(point, view: view) }
     }
 
-    func pointTarget(_ point: CGPoint, view: MCPWindow) -> ActTarget? {
+    func matchesPoint(_ point: CGPoint, target: ActTarget, view: MCPWindow) async -> Bool {
+        guard let fresh = await mcpPoint(point, view: view), !fresh.description.isSecure,
+              fresh.description == target.description,
+              await onQueue({ CFEqual(fresh.element.element, target.element.element) && self.current(view) })
+        else { return false }
+        // A panel may have appeared during the Accessibility reads.
+        return await exposed(point, in: view)
+    }
+
+    private func pointTarget(_ point: CGPoint, view: MCPWindow) -> ActTarget? {
         let pid = view.capture.pid
-        #if WIELD_TEST_HOOKS
-        tracePoint("scan")
-        #endif
-        guard view.bounds.contains(point), current(view), let scan = scanWindow(),
+        guard current(view), let scan = scanWindow(),
               CFEqual(scan.window.element, view.window.element), scan.bounds == view.bounds,
-              scan.pid == pid, scan.bundleID == view.bundle, exposed(point, in: view) else { return nil }
+              scan.pid == pid, scan.bundleID == view.bundle else { return nil }
         let app = view.capture.app
         if scan.secureRects.contains(where: { $0.contains(point) }) {
             return protectedTarget(view.window.element, kind: nil, app: app)
         }
         var hit: AXUIElement?
         let status = AXUIElementCopyElementAtPosition(appElement(for: pid), Float(point.x), Float(point.y), &hit)
-        #if WIELD_TEST_HOOKS
-        tracePoint("hit=\(status.rawValue)")
-        #endif
         guard status == .success || status == .noValue else { return nil }
         guard let hit else {
             // No hit is distinct from a failed AX read. Require one click and the same empty hit on recheck.
             return ActTarget(description: .unread(appPID: pid, appName: scan.appName), element: view.window)
         }
         guard (element(hit, kAXWindowAttribute) ?? hit) == view.window.element else { return nil }
-        #if WIELD_TEST_HOOKS
-        tracePoint("ancestry")
-        #endif
         var node = hit
         var candidate: (AXUIElement, PointControl.Kind)?
         for _ in 0..<100 {

@@ -196,7 +196,7 @@ def live(e, session, directory, probe, token, suffix):
             client.send("tools/call", {"name": "click_point", "arguments": target})
 
             def challenge():
-                client.require_pending(root)
+                client.require_pending()
                 reply = probe.send("approval")
                 return reply if "once" in reply else None
 
