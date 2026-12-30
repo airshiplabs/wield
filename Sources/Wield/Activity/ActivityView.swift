@@ -52,7 +52,7 @@ struct ActivityView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if WIELD_TEST_HOOKS
     var simulateReducedMotion = false
-    var reportActions: ((CGRect) -> Void)?
+    var reportActions: (@MainActor (CGRect) -> Void)?
     private var stationary: Bool { simulateReducedMotion || reduceMotion }
     #else
     private var stationary: Bool { reduceMotion }

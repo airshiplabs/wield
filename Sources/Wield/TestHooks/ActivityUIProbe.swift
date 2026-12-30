@@ -61,12 +61,14 @@ import WieldCore
         activity.opened()
         defer { activity.closed() }
 
+        @MainActor
         func settle() async throws {
             let deadline = ContinuousClock.now + .seconds(2)
             while activity.updating && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
             guard !activity.updating else { throw ControlError("Operation timed out") }
         }
 
+        @MainActor
         func capture(_ name: String, filter: ActivityFilter = ActivityFilter(), expanded: UUID? = nil,
                      sheet: ActivityConfirmation? = nil) async throws {
             let size = switch name {
