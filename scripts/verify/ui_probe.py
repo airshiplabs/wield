@@ -32,6 +32,20 @@ def headless_ui(evidence, name, checks, flag="--verify-voice-ui"):
         evidence.check(name, "both update states rendered in light and dark", pictures == expected,
                        sorted(expected), sorted(pictures))
     elif name == "agents_settings":
+        expected = set(settings_captures()) | {"agents-registered"}
+        actual = {path.stem for path in directory.glob("*.png") if path.stat().st_size > 0}
+        evidence.check(name, "all Settings panes and agent states rendered in light and dark",
+                       actual == expected, sorted(expected), sorted(actual))
+        for mode in ("light", "dark"):
+            for state, labels in (("custom", ("my-agent", "Manual setup")),
+                                  ("manual", ("Allow write access", "Create for manual setup")),
+                                  ("expanded", ("Allow write access", "Copy config snippet"))):
+                key = f"settings-{mode}-{state}"
+                rows = harness.read_json(directory / (key + ".png.json"))
+                visible = [text for text, y in rows if float(y) > 0.015]
+                evidence.check(name, f"{key} shows the agent actions", all(label in visible for label in labels)
+                               and (state != "custom" or visible.count("Manual setup") >= 2),
+                               labels, visible)
         digests = (directory / "fixture.hash").read_text().splitlines()
         candidates = re.findall(r"(?=([0-9a-f]{32}))", run.stdout + run.stderr)
         private = len(digests) == 2 and all(hashlib.sha256(item.encode()).hexdigest() not in digests for item in candidates)
@@ -43,9 +57,23 @@ def headless_ui(evidence, name, checks, flag="--verify-voice-ui"):
         shutil.move(picture, evidence.picture_path(picture.stem))
 
 
+def settings_captures():
+    for mode in ("light", "dark"):
+        for pane in ("general", "voice", "agents", "activity", "custom", "manual", "expanded"):
+            yield f"settings-{mode}-{pane}"
+
+
 def agents_settings(evidence):
     headless_ui(evidence, "agents_settings", {
-        "form": "the Agents tab renders at 540 by 620 without activation",
+        **{key: f"{key} fits the native four-item preferences toolbar and content" for key in settings_captures()},
+        "form": "the Agents pane discovers all fixture clients without activation",
+        "openActivity": "the open window follows Activity without activation",
+        "top": "changing pane height keeps the top edge in place",
+        "bottom": "growing at the bottom of the screen keeps all of General visible",
+        "unavailable": "unavailable agent settings preserve the window size and four toolbar items",
+        "unknown": "unknown panes fall back to General in both state and toolbar",
+        "reopen": "reopening Settings from Activity selects and sizes the existing window",
+        "registered": "the registered agent renders in Settings",
         "passive": "opening Agents leaves every client config and credential directory untouched",
         "apps": "sensitive bundle IDs and names stay out of the app picker",
         "timeout": "timed out and previously saved clients need attention",

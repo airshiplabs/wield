@@ -36,6 +36,8 @@ def features(live):
         ("F04", "connection added, edited, selected and reloaded"),
     ]:
         add(fid, DESKTOP, SETTINGS, fid + " " + label)
+    add("F02", DESKTOP, SETTINGS, "F02 Activity renders")
+    add("F02", "app", "agents_settings", "all Settings panes and agent states rendered in light and dark")
     add("F02", "app", "first_run", "with no connections Wield opens Settings on launch")
     add("F05", "app", "shipped_build", "the hooked binary contains the hook strings, so the next check can fail",
         "the shipped binary contains no test hooks", "Sparkle.framework signed without Wield's microphone entitlement")

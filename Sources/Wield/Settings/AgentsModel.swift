@@ -12,6 +12,7 @@ import WieldCore
     var applicationIDs: [String] = []
     private var restartUntil: [String: Date] = [:]
     var expandedID: String?
+    var customName = ""
     var notice: String?
     var loaded = false
 

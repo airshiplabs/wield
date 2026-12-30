@@ -7,7 +7,7 @@ MARKERS = [
     "WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio",
     "--verify-voice-ui", "--verify-about-window", "verify-grounding", "voice_integration", "verify-guide-overlay",
     "--verify-activity-ui", "ActivityUIProbe", "verify-activity-recording",
-    "voice-transcript", "VoiceFixture", "VoiceIntegrationProbe", "AgentsSettingsProbe",
+    "voice-transcript", "VoiceFixture", "VoiceIntegrationProbe", "AgentsSettingsProbe", "SettingsWindowProbe",
     '{"jsonrpc":"2.0","id":1,"method":"initialize"',  # The optimizer can omit the probe's type name.
 ]
 # Swift can encode short literals inline. They are forbidden in the release too,
