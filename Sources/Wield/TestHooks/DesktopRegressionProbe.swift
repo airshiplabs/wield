@@ -52,9 +52,10 @@ import WieldCore
         defer { panel.orderOut(nil) }
         var result = [String: Bool]()
         panel.appearance = NSAppearance(named: .aqua)
-        let names = ["General", "Voice", "Agents"]
+        let names = ["General", "Voice", "Agents", "Activity"]
         for tab in names {
-            let view = NSHostingView(rootView: SettingsView(appState: state, tab: tab))
+            state.settingsTab = tab
+            let view = NSHostingView(rootView: SettingsView(appState: state))
             panel.contentView = view
             Desktop.show(panel)
             let deadline = ContinuousClock.now + .seconds(3)

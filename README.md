@@ -128,7 +128,22 @@ Commands run with the environment of your login shell, so tools installed by
 Homebrew or nvm are found even though the app was not started from a terminal.
 
 Each turn sends the whole conversation. Wield keeps no session with the
-model, and no history after the panel closes.
+model. Closing the panel discards the conversation.
+
+## Activity history
+
+Choose **Activity…** in the menu bar to review recent Point, Voice and
+agent actions. Recording is off by default. Turn it on to save action
+types, times, app names and bundle IDs, agent and control IDs, approval
+decisions and results on this Mac. Wield skips sensitive apps. Activity
+never stores questions, answers, screen text, typed text, audio or images.
+
+Search or filter the list and expand a row to copy its details or delete it.
+Copying may share text through Universal Clipboard. Entries cannot run actions.
+In **Settings › Activity**, keep up to 7, 14 or 30 days (default 30).
+Wield keeps at most 1,000 entries and 2 MiB. Clear History keeps recording.
+Turning recording off deletes Activity history. Neither operation changes
+the separate local agent security log.
 
 ## How it is built
 
@@ -163,7 +178,7 @@ graph TD
 
 ### Rules that span files
 
-- The chat panel never activates Wield. Settings, About and manual update
+- The chat panel never activates Wield. Settings, Activity, About and manual update
   checks activate the app through `Desktop.activateApp()`.
 - Accessibility calls run on `ElementReader`'s queue, never the main thread.
   A hung app must not freeze the overlay.

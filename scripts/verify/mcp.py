@@ -341,6 +341,24 @@ def run(e):
                     hold.unlink()
                 writer.reply()
                 fixture(e, session, directory, writer, reader)
+                history = Path(session["directory"]) / "profile" / "Activity"
+                check(e, "Activity stays absent without consent", not os.path.lexists(history))
+                check(e, "security log remains private", stat.S_IMODE(audit.stat().st_mode) == 0o600)
+                control = harness.Wield(session["socket"])
+                hook = "verify-activity-recording"
+                field = next(c["id"] for c in reader.look()["elements"] if not c["isSecure"])
+                control.send(hook, enable=True)
+                harness.wait_for("opt-in", lambda: not control.send(hook)["busy"])
+                reader.tool("type", id=field, text="top-secret-body")
+                log = history / "activity.jsonl"
+                harness.wait_for("Activity record", log.exists)
+                rows = [json.loads(line) for line in log.read_text().splitlines()]
+                check(e, "only new MCP metadata is recorded", len(rows) == 1 and rows[0]["actionKind"] == "mcp_type"
+                      and rows[0]["outcome"] == "denied" and "top-secret-body" not in log.read_text())
+                before = audit.read_bytes()
+                control.send(hook, enable=False)
+                harness.wait_for("purge", lambda: not control.send(hook)["pending"])
+                check(e, "disable preserves audit", not history.exists() and audit.read_bytes() == before)
                 config.unlink()
                 reader.send("ping")
                 check(e, "open connection revoked", "error" in reader.reply())

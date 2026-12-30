@@ -28,7 +28,9 @@ import WieldCore
         }
         let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 540, height: 620),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        let view = NSHostingView(rootView: SettingsView(appState: AppState(), agents: model, tab: "Agents"))
+        let state = AppState()
+        state.settingsTab = "Agents"
+        let view = NSHostingView(rootView: SettingsView(appState: state, agents: model))
         panel.contentView = view
         Desktop.show(panel)
         defer { panel.orderOut(nil) }

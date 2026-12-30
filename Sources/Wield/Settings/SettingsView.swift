@@ -32,16 +32,17 @@ final class SettingsWindowController {
 struct SettingsView: View {
     @Bindable var appState: AppState
     @State var agents = AgentsModel.current()
-    @State var tab = "General"
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: $appState.settingsTab) {
             general.tag("General").tabItem { Text("General") }
             VoiceSettings(appState: appState).tag("Voice").tabItem { Text("Voice") }
             Group {
                 if let agents { AgentsSettingsView(model: agents) }
                 else { Text("Agent settings unavailable.") }
             }.tag("Agents").tabItem { Text("Agents") }
+            ActivitySettingsView(activity: appState.activity)
+                .tag("Activity").tabItem { Text("Activity") }
         }
         .frame(width: 540, height: 620)
     }

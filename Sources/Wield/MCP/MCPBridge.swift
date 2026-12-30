@@ -82,7 +82,7 @@ enum MCPBridge {
 }
 
 extension MCPBridge {
-    @MainActor static func start(reader: ElementReader) throws {
+    @MainActor static func start(reader: ElementReader, activity: ActivityController) throws {
         #if WIELD_TEST_HOOKS
         guard Headless.isOn || DesktopRegressionProbe.live else { return }
         if let directory { try DesktopRegressionProbe.start(directory, reader: reader) }
@@ -94,11 +94,11 @@ extension MCPBridge {
               info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid(), info.st_mode & 0o022 == 0
         else { throw LocalSocketServer.Failure.directory }
         try LocalSocketServer.start(directory.appendingPathComponent("mcp.sock").path) { fd in
-            serve(fd, reader: reader, directory: directory)
+            serve(fd, reader: reader, directory: directory, activity: activity)
         }
     }
 
-    static func serve(_ fd: Int32, reader: ElementReader, directory: URL) {
+    static func serve(_ fd: Int32, reader: ElementReader, directory: URL, activity: ActivityController? = nil) {
         var lines = LocalLines()
         guard let auth = lines.next(fd, limit: 32), let token = String(data: auth, encoding: .utf8),
               let agent = authenticate(token, directory: directory) else { return }
@@ -121,7 +121,7 @@ extension MCPBridge {
                 active[fd]?.work = Task.detached {
                     defer { done.signal() }
                     guard !Task.isCancelled else { return }
-                    let reply = await connection.reply(request, agent: agent, reader: reader, directory: directory) {
+                    let reply = await connection.reply(request, agent: agent, reader: reader, directory: directory, activity: activity) {
                         LocalSocketServer.connected(fd) && authenticate(token, directory: directory) == agent
                     }
                     guard !Task.isCancelled else { return }
@@ -153,10 +153,10 @@ extension MCPBridge {
     private var executor: MCPToolExecutor?
 
     func reply(_ request: Data, agent: MCPPolicy.Agent, reader: ElementReader, directory: URL,
-               authorized: @escaping @Sendable () -> Bool) async -> Data? {
+               activity: ActivityController?, authorized: @escaping @Sendable () -> Bool) async -> Data? {
         guard !Task.isCancelled else { return nil }
         if executor == nil {
-            executor = MCPToolExecutor(agent: agent, reader: reader, directory: directory, authorized: authorized)
+            executor = MCPToolExecutor(agent: agent, reader: reader, directory: directory, activity: activity, authorized: authorized)
         }
         let response = await rpc.respond(request) { call in
             guard let executor = self.executor else { return MCPResult("Unavailable", failed: true) }

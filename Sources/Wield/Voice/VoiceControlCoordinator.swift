@@ -31,14 +31,15 @@ final class VoiceControlCoordinator: NSObject {
         let scene: VoiceScene
         let expires: ContinuousClock.Instant
         let finishes: Bool
+        let history: VoiceActivity?
     }
 
-    private let bar: VoiceBar
-    private let state: AppState
-    private let listener: SpeechListener
+    let bar: VoiceBar
+    let state: AppState
+    let listener: SpeechListener
     private let watcher = InputWatcher()
     private let desktop: VoiceDesktop
-    private var shortcut: HotKeyCenter.Token?
+    var shortcut: HotKeyCenter.Token?
     private var task: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private var pending: Pending?
@@ -46,13 +47,13 @@ final class VoiceControlCoordinator: NSObject {
     private var loop = TaskLoop(origin: .voiceWholeScreen)
     private var messages: [ChatMessage] = []
     private var observed: VoiceScene?
-    private var source: pid_t?
+    private(set) var source: pid_t?
     private var partial = ""
-    private let talk = NSMenuItem()
-    private let guide = NSMenuItem()
-    private let act = NSMenuItem()
-    private let problem = NSMenuItem()
-    private weak var statusItem: NSStatusItem?
+    let talk = NSMenuItem()
+    let guide = NSMenuItem()
+    let act = NSMenuItem()
+    let problem = NSMenuItem()
+    weak var statusItem: NSStatusItem?
     var prepareUI: (() -> Void)?
 
     #if WIELD_TEST_HOOKS
@@ -92,69 +93,6 @@ final class VoiceControlCoordinator: NSObject {
         listener.onClose = { [weak self] in self?.bar.microphone(.off) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontChanged),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
-    }
-
-    func install(in menu: NSMenu, item: NSStatusItem) {
-        statusItem = item
-        let submenu = NSMenu(title: "Voice")
-        menu.addItem(withTitle: "Voice", action: nil, keyEquivalent: "").submenu = submenu
-        for (item, action) in [(talk, #selector(toggle)), (guide, #selector(useGuide)), (act, #selector(useAct))] {
-            item.target = self
-            item.action = action
-            submenu.addItem(item)
-        }
-        guide.title = "Guide"
-        act.title = "Act with preview"
-        submenu.addItem(problem)
-        bar.install(in: submenu, button: item.button)
-        state.voice.onShortcutChange = { [weak self] in self?.register() }
-        updateMenu()
-    }
-
-    func register() {
-        bar.stop()
-        if let shortcut { HotKeyCenter.shared.unregister(shortcut) }
-        shortcut = nil
-        state.voice.error = nil
-        guard let combo = state.voice.shortcut, state.voice.activation != .wakeWord else { return }
-        do {
-            shortcut = try listener.register(combo, mode: state.voice.activation) { [weak self] in self?.start() }
-        } catch { state.voice.error = "Voice shortcut unavailable. Choose another in Settings." }
-    }
-
-    private func updateMenu() {
-        talk.title = bar.mic == .listening ? "Finish Voice" : "Start Voice"
-        guide.state = state.voice.mode == .guide ? .on : .off
-        act.state = state.voice.mode == .act ? .on : .off
-        problem.isHidden = problem.title.isEmpty
-    }
-
-    @objc private func useGuide() { select(.guide) }
-    @objc private func useAct() { select(.act) }
-
-    private func select(_ mode: VoiceControlMode) {
-        guard bar.session.phase != .acting else { return }
-        bar.stop()
-        state.voice.mode = mode
-        updateMenu()
-    }
-
-    @objc func toggle() {
-        if bar.mic == .listening { listener.finishInput() } else { start() }
-    }
-
-    private var front: pid_t? {
-        #if WIELD_TEST_HOOKS
-        if let fixture {
-            return SensitiveApps.contains(bundleIdentifier: fixture.bundleID, name: "Editor") ? nil : fixture.front
-        }
-        #endif
-        guard Desktop.allowsLiveInput, let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier, !app.isTerminated,
-              let id = app.bundleIdentifier, !id.isEmpty, let name = app.localizedName, !name.isEmpty,
-              id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }),
-              !name.allSatisfy(\.isWhitespace), !SensitiveApps.contains(bundleIdentifier: id, name: name) else { return nil }
-        return app.processIdentifier
     }
 
     private var denial: String? {
@@ -243,6 +181,7 @@ final class VoiceControlCoordinator: NSObject {
     private func interrupt() {
         permission?.revoke()
         permission = nil
+        if let pending { pending.history?.finish(pending.step, .denied, .cancelled) }
         pending = nil
         source = nil
         observed = nil
@@ -265,7 +204,7 @@ final class VoiceControlCoordinator: NSObject {
         }
     }
 
-    private func complete() {
+    func complete() {
         watcher.stop()
         bar.complete()
     }
@@ -290,7 +229,8 @@ final class VoiceControlCoordinator: NSObject {
         guard !spoken.isEmpty, text.unicodeScalars.count <= 4096 else { bar.fail("Try a shorter request."); return }
         messages.append(ChatMessage(role: .user, text: spoken))
         if bar.session.phase == .guiding { watcher.stop() }
-        task = Task { await plan(spoken, local: true) }
+        let history = voiceActivity()
+        task = Task { await plan(spoken, local: true, history: history) }
     }
 
     private func scene(_ text: String, picture: Bool) async -> VoiceScene? {
@@ -315,15 +255,18 @@ final class VoiceControlCoordinator: NSObject {
         return result
     }
 
-    private func plan(_ text: String, local: Bool) async {
+    private func plan(_ text: String, local: Bool, history: VoiceActivity?) async {
         let guide = bar.session.mode == .guide
         if local && !guide, let scene = await scene(text, picture: false), active, scene.target.appPID == source,
            let step = scene.local(text) {
-            await preview(step, scene: scene, finishes: true)
+            await preview(step, scene: scene, finishes: true, history: history)
             return
         }
-        guard let scene = await scene(text, picture: true), active, scene.target.appPID == source,
+        let candidate = await scene(text, picture: true)
+        let history = candidate?.target.isSecure == false ? history : nil
+        guard let scene = candidate, active, scene.target.appPID == source,
               let bounds = scene.target.frame, await scene.current(), active else {
+            history?.planEnded(guide, Task.isCancelled ? .cancelled : .failed)
             if !Task.isCancelled { bar.fail("Cannot read this window. Check Screen Recording access.") }
             return
         }
@@ -336,6 +279,7 @@ final class VoiceControlCoordinator: NSObject {
             if guide {
                 let result = GuideReply(reply)
                 bar.guide(result, index: 1, capture: bounds) { [weak self] in self?.active == true }
+                history?.planEnded(true, .completed)
                 speak(result.text)
                 if bar.session.phase == .speaking { watchInput() }
                 return
@@ -346,6 +290,7 @@ final class VoiceControlCoordinator: NSObject {
             let hint = GuideReply(ActionReply.visibleText(reply))
             guard let step = plan.steps.first else {
                 bar.progress(hint.text.isEmpty ? "Done" : hint.text, index: max(1, loop.stepsTaken))
+                if local { history?.planEnded(false, .completed) }
                 speak(hint.text)
                 if bar.session.phase != .speaking { complete() }
                 return
@@ -363,37 +308,18 @@ final class VoiceControlCoordinator: NSObject {
             default: break
             }
             messages.append(.init(role: .assistant, text: reply))
-            await preview(step, scene: scene, finishes: plan.finishesTask, marks: hint.plan)
+            await preview(step, scene: scene, finishes: plan.finishesTask, history: history, marks: hint.plan)
         } catch {
+            history?.planEnded(guide, Task.isCancelled ? .cancelled : .failed)
             if !Task.isCancelled { bar.fail("No safe response. Check your connection or try a more specific request.") }
         }
     }
 
-    private func speak(_ text: String) {
-        guard state.voice.spoken, !text.isEmpty else { return }
-        // Each session creates a new panel. An old callback must not finish its replacement.
-        let finished: @MainActor @Sendable () -> Void = { [weak self, weak panel = bar.panel] in
-            guard let self, let panel, bar.panel === panel, bar.session.phase == .speaking else { return }
-            complete()
-        }
-        #if WIELD_TEST_HOOKS
-        if let fixture {
-            if !fixture.voiceOver {
-                fixture.speechFinished = finished
-                fixture.spoken += 1
-                bar.speaking()
-            }
-            return
-        }
-        #endif
-        let voiceID = state.voice.voiceID
-        if VoiceSpeaker.shared.speak(text, voiceID: voiceID.isEmpty ? nil : voiceID, finished: finished) {
-            bar.speaking()
-        }
-    }
-
-    private func preview(_ step: ActionStep, scene: VoiceScene, finishes: Bool, marks: AnnotationPlan? = nil) async {
+    private func preview(_ step: ActionStep, scene: VoiceScene, finishes: Bool, history: VoiceActivity?,
+                         marks: AnnotationPlan? = nil) async {
+        let history = scene.target.isSecure ? nil : history
         guard active, await scene.current(), active, let bounds = scene.target.frame else {
+            history?.finish(step, .denied, .cancelled)
             if !Task.isCancelled { bar.stop() }
             return
         }
@@ -402,12 +328,17 @@ final class VoiceControlCoordinator: NSObject {
             pointedPID: source, markedByModel: false, heldShortcuts: HotKeyCenter.shared.heldChords)
         observed = scene
         if case let .annotate(plan) = step, verdict == .run, let panel = bar.panel {
+            history?.finish(step, .auto, .completed)
             bar.progress("See the highlighted area.", index: loop.stepsTaken + 1)
             bar.marks.show(plan, capture: bounds, bar: panel, preview: false) { [weak self] in self?.active == true }
             complete()
             return
         }
-        guard case let .ask(reason, nil) = verdict else { bar.fail("Cannot act on this target."); return }
+        guard case let .ask(reason, nil) = verdict else {
+            history?.finish(step, .denied, .denied)
+            bar.fail("Cannot act on this target.")
+            return
+        }
         let effect: VoiceBar.Preview.Effect
         switch step {
         case .windowLayout(.restore): effect = .undo
@@ -417,14 +348,17 @@ final class VoiceControlCoordinator: NSObject {
         case .menu: effect = .menu
         case .key: effect = .shortcut
         case .scroll: effect = .scroll
-        default: bar.fail("Unsupported step."); return
+        default:
+            history?.finish(step, .denied, .denied)
+            bar.fail("Unsupported step.")
+            return
         }
         let wording = step.wording(controls: [], appName: target.appName, replacing: nil, target: target)
         let expiry = ContinuousClock.now + .seconds(30)
         bar.progress(wording, index: loop.stepsTaken + 1)
         bar.requestApproval(.init(app: target.appName, change: wording + "\n" + reason, effect: effect, expires: expiry))
         guard let id = bar.session.pendingApproval, let panel = bar.panel else { bar.stop(); return }
-        pending = Pending(id: id, step: step, scene: scene, expires: expiry, finishes: finishes)
+        pending = Pending(id: id, step: step, scene: scene, expires: expiry, finishes: finishes, history: history)
         if let marks {
             bar.marks.show(marks, capture: bounds, bar: panel, preview: true) { [weak self] in self?.pending?.id == id }
         }
@@ -438,11 +372,12 @@ final class VoiceControlCoordinator: NSObject {
         bar.returnToApp()
         bar.marks.clear()
         watchInput()
-        guard active else { return }
+        guard active else { item.history?.finish(item.step, .denied, .cancelled); return }
         task = Task { [self] in
             let target = item.scene.target
             guard await item.scene.current(), active, item.expires > .now,
                   loop.approve(reread: target) == item.step else {
+                item.history?.finish(item.step, .denied, .cancelled)
                 if !Task.isCancelled { bar.stop() }
                 return
             }
@@ -452,6 +387,7 @@ final class VoiceControlCoordinator: NSObject {
             loop.stepTaken(item.step, target: target)
             let success = try? await item.scene.execute(item.step, permit)
             permit.revoke()
+            item.history?.finish(item.step, .asked, Task.isCancelled ? .paused : success == true ? .completed : .failed)
             guard !Task.isCancelled else { return }
             permission = nil
             // Successful activation can change the foreground PID before the notification.
@@ -467,7 +403,7 @@ final class VoiceControlCoordinator: NSObject {
             if loop.phase == .looking {
                 loop.looked()
                 messages.append(.init(role: .user, text: "Step \(loop.stepsTaken) completed. Check the fresh window before continuing."))
-                await plan("", local: false)
+                await plan("", local: false, history: item.history)
                 return
             }
             bar.progress(loop.status, index: loop.stepsTaken)
@@ -489,6 +425,7 @@ final class VoiceControlCoordinator: NSObject {
         watchInput()
         guard active, bar.session.phase == .planning else { return }
         loop = TaskLoop(origin: .voiceWholeScreen)
-        task = Task { await preview(.windowLayout(.restore), scene: observed, finishes: true) }
+        let history = voiceActivity()
+        task = Task { await preview(.windowLayout(.restore), scene: observed, finishes: true, history: history) }
     }
 }

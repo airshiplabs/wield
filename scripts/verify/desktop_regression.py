@@ -275,13 +275,16 @@ def run(e):
                       state["version"] == info["CFBundleShortVersionString"] and "About Wield" in state["appMenu"])
                 with app.Watch(app.Run(e, session)) if headless else nullcontext() as watch:
                     result = probe.send("settings")
-                tabs = {"General": "Permissions", "Voice": "Voice shortcut", "Agents": "Custom MCP agent"}
+                tabs = {"General": "Permissions", "Voice": "Voice shortcut", "Agents": "Custom MCP agent",
+                        "Activity": "Save activity on this Mac"}
                 rows = {}
                 for tab in tabs:
                     rows[tab] = harness.read_json(root / (tab + ".png.json"))
                     shutil.copyfile(root / (tab + ".png"), e.picture_path(tab))
+                rendered = {t for t in tabs if result[t] and tabs[t] in [text for text, _ in rows[t]]}
                 check(e, SETTINGS, "F02 General, Voice and Agents render",
-                      all(result[t] and tabs[t] in [text for text, _ in rows[t]] for t in tabs))
+                      {"General", "Voice", "Agents"} <= rendered)
+                check(e, SETTINGS, "F02 Activity renders", "Activity" in rendered)
                 check(e, SETTINGS, "F03 Accessibility and Screen Recording indicators",
                       indicator(rows["General"], "Accessibility", state["accessibility"])
                       and indicator(rows["General"], "Screen Recording", state["screenRecording"]))

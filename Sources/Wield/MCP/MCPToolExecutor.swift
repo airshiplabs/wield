@@ -6,6 +6,8 @@ import WieldCore
     let agent: MCPPolicy.Agent
     let reader: ElementReader
     let audit: MCPAuditLog
+    let activity: ActivityController?
+    private var history: AgentActivity?
     let authorized: @Sendable () -> Bool
     private let watcher = InputWatcher()
     private var view: MCPWindow?
@@ -30,7 +32,9 @@ import WieldCore
     let directory: URL
     #endif
 
-    init(agent: MCPPolicy.Agent, reader: ElementReader, directory: URL, authorized: @escaping @Sendable () -> Bool) {
+    init(agent: MCPPolicy.Agent, reader: ElementReader, directory: URL, activity: ActivityController?,
+         authorized: @escaping @Sendable () -> Bool) {
+        self.activity = activity
         self.agent = agent
         self.reader = reader
         self.authorized = authorized
@@ -61,6 +65,9 @@ import WieldCore
             try audit.append(agent: agent.id, bundle: bundle, kind: call.tool,
                              control: call.arguments["id"] as? Int, verdict: .denied)
         } catch { return MCPResult("Audit unavailable", failed: true) }
+        if reason != "secure-field", reason != "sensitive-app", call.safeForHistory(in: view?.controls) {
+            history?.finish(call.tool, .denied, .denied, control: call.arguments["id"] as? Int)
+        }
         return MCPResult(reason, failed: true)
     }
 
@@ -70,6 +77,9 @@ import WieldCore
             invalidate()
             return denied(call, "No front app", bundle: "-")
         }
+        // One request at a time per authenticated connection, including batch children.
+        history = AgentActivity(activity, bundle: bundle, name: name, agent: agent.id)
+        defer { history = nil }
         if view?.capture.pid != app.processIdentifier || view?.bundle != bundle { invalidate() }
         if let reason = agent.denial(bundle: bundle, name: name, writing: !call.tool.readOnly) {
             return denied(call, reason, bundle: bundle)
@@ -100,6 +110,7 @@ import WieldCore
             do {
                 try audit.append(agent: agent.id, bundle: bundle, kind: .screenshot, control: nil, verdict: .auto)
             } catch { return MCPResult("Audit unavailable", failed: true) }
+            history?.finish(.screenshot, .auto, .completed)
             return result
         }
         let batch = call.tool == .batch
@@ -205,6 +216,7 @@ import WieldCore
             invalidate()
             return MCPResult("Audit unavailable", failed: true)
         }
+        history?.finish(.look, .auto, .completed)
         view = window
         return window.result(ocr: tokens)
     }
@@ -304,18 +316,21 @@ import WieldCore
         } catch { return MCPResult("Audit unavailable", failed: true) }
 
         let work = Task { @MainActor in
-            await self.apply(plan, to: target, view: view)
+            await self.apply(plan, to: target, view: view, verdict: approved ? .auto : .asked)
         }
-        return await finish(work, call: call, view: view, changesForm: MCPPolicy.changesForm(plan.step, target: desc))
+        return await finish(work, call: call, view: view, changesForm: MCPPolicy.changesForm(plan.step, target: desc),
+                            verdict: approved ? .auto : .asked, control: plan.control)
     }
 
-    func finish(_ work: Task<Bool, Never>, call: MCPCall, view: MCPWindow, changesForm: Bool) async -> MCPResult {
+    func finish(_ work: Task<Bool, Never>, call: MCPCall, view: MCPWindow, changesForm: Bool,
+                verdict: ActivityVerdict = .asked, control: Int? = nil) async -> MCPResult {
         running = work
         watch()
         let completed = await work.value
         running = nil
         // The audit already contains the decision. Never record a second denial after dispatch.
         if !(await reader.stillFront(view)) { invalidate() }
+        history?.dispatched(call.tool, verdict, paused ? .paused : completed ? .completed : .failed, control: control)
         if paused { return MCPResult("Paused by user input", failed: true) }
         guard completed else {
             return MCPResult("Step unconfirmed. Check the window before retrying.", failed: true)
@@ -324,7 +339,7 @@ import WieldCore
         return MCPResult("\(call.tool.rawValue): done")
     }
 
-    private func apply(_ plan: Plan, to target: ActTarget, view: MCPWindow) async -> Bool {
+    private func apply(_ plan: Plan, to target: ActTarget, view: MCPWindow, verdict: ActivityVerdict) async -> Bool {
         let deadline = min(budget.deadline(agent), grant?.deadline ?? .infinity)
         guard await reader.mcpMatches(target, step: plan.step, view: view), !Task.isCancelled,
               authorized(), Self.now < deadline else { return false }
@@ -335,12 +350,19 @@ import WieldCore
             })
             else { return false }
             if !mutation.submits { return true }
+            history?.typedBeforeSubmit(verdict, control: plan.control)
             let key = ActionStep.key(.return, modifiers: [])
             guard await reader.mcpMatches(target, step: key, view: view), authorized(),
                   !budget.expired(agent, now: Self.now), !Task.isCancelled else { return false }
             do {
                 try audit.append(agent: agent.id, bundle: view.bundle, kind: .press, control: plan.control, verdict: .asked)
-                return try await InputPoster.press(.return, modifiers: [], into: view.capture.pid) == nil
+                var pressed = false
+                defer {
+                    let outcome: ActivityOutcome = paused || Task.isCancelled ? .paused : pressed ? .completed : .failed
+                    history?.finish(.press, .asked, outcome, control: plan.control)
+                }
+                pressed = try await InputPoster.press(.return, modifiers: [], into: view.capture.pid) == nil
+                return pressed
             } catch { return false }
         }
         do {
