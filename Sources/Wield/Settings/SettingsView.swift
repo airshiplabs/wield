@@ -31,11 +31,17 @@ final class SettingsWindowController {
 
 struct SettingsView: View {
     @Bindable var appState: AppState
+    @State var agents = AgentsModel.current()
+    @State var tab = "General"
 
     var body: some View {
-        TabView {
-            general.tabItem { Text("General") }
-            VoiceSettings(appState: appState).tabItem { Text("Voice") }
+        TabView(selection: $tab) {
+            general.tag("General").tabItem { Text("General") }
+            VoiceSettings(appState: appState).tag("Voice").tabItem { Text("Voice") }
+            Group {
+                if let agents { AgentsSettingsView(model: agents) }
+                else { Text("Agent settings unavailable.") }
+            }.tag("Agents").tabItem { Text("Agents") }
         }
         .frame(width: 540, height: 620)
     }

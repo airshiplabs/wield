@@ -3,6 +3,31 @@ import os
 import WieldCore
 
 enum MCPBridge {
+    private struct Session {
+        let agent: MCPPolicy.Agent
+        var ready = false
+        var work: Task<Void, Never>?
+    }
+    private static let sessions = OSAllocatedUnfairLock(initialState: [Int32: Session]())
+
+    static func connected(_ agent: MCPPolicy.Agent) -> Bool {
+        !agent.expired && sessions.withLock { $0.values.contains { $0.agent == agent && $0.ready } }
+    }
+
+    static func disconnect(tokenHash: String) {
+        let cancelled = sessions.withLock { active in
+            let matches = active.filter { $0.value.agent.tokenHash == tokenHash }
+            // The server closes each descriptor after serve returns. Serialize shutdown
+            // with deregistration so an unrelated connection cannot inherit the signal.
+            for fd in matches.keys {
+                active[fd] = nil
+                shutdown(fd, SHUT_RDWR)
+            }
+            return matches.values.compactMap(\.work)
+        }
+        for work in cancelled { work.cancel() }
+    }
+
     static var directory: URL? {
         let root = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Wield", isDirectory: true)
@@ -68,30 +93,46 @@ extension MCPBridge {
               info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid(), info.st_mode & 0o022 == 0
         else { throw LocalSocketServer.Failure.directory }
         try LocalSocketServer.start(directory.appendingPathComponent("mcp.sock").path) { fd in
-            var lines = LocalLines()
-            guard let auth = lines.next(fd, limit: 32), let token = String(data: auth, encoding: .utf8),
-                  let agent = authenticate(token, directory: directory) else { return }
-            let session = MCPConnection()
-            while let request = lines.next(fd) {
-                guard authenticate(token, directory: directory) == agent else {
-                    if let error = MCPProtocol.transportError(request, "Unauthorized") {
-                        _ = LocalLines.send(error, to: fd)
-                    }
-                    return
+            serve(fd, reader: reader, directory: directory)
+        }
+    }
+
+    static func serve(_ fd: Int32, reader: ElementReader, directory: URL) {
+        var lines = LocalLines()
+        guard let auth = lines.next(fd, limit: 32), let token = String(data: auth, encoding: .utf8),
+              let agent = authenticate(token, directory: directory) else { return }
+        let connection = MCPConnection()
+        sessions.withLock { $0[fd] = Session(agent: agent) }
+        defer { sessions.withLock { $0[fd] = nil } }
+        // Cover revocation between the initial read and registration.
+        guard authenticate(token, directory: directory) == agent else { return }
+        while let request = lines.next(fd) {
+            guard authenticate(token, directory: directory) == agent else {
+                if let error = MCPProtocol.transportError(request, "Unauthorized") {
+                    _ = LocalLines.send(error, to: fd)
                 }
-                let done = DispatchSemaphore(value: 0)
-                let sent = OSAllocatedUnfairLock(initialState: false)
-                Task.detached {
-                    let reply = await session.reply(request, agent: agent, reader: reader, directory: directory) {
+                return
+            }
+            let done = DispatchSemaphore(value: 0)
+            let sent = OSAllocatedUnfairLock(initialState: false)
+            let started = sessions.withLock { active in
+                guard active[fd] != nil else { return false }
+                active[fd]?.work = Task.detached {
+                    defer { done.signal() }
+                    guard !Task.isCancelled else { return }
+                    let reply = await connection.reply(request, agent: agent, reader: reader, directory: directory) {
                         LocalSocketServer.connected(fd) && authenticate(token, directory: directory) == agent
                     }
+                    guard !Task.isCancelled else { return }
+                    if await connection.initialized { sessions.withLock { $0[fd]?.ready = true } }
                     let ok = LocalLines.send(reply ?? Data(), to: fd)
                     sent.withLock { $0 = ok }
-                    done.signal()
                 }
-                done.wait()
-                if !sent.withLock({ $0 }) { return }
+                return true
             }
+            guard started else { return }
+            done.wait()
+            if !sent.withLock({ $0 }) { return }
         }
     }
 
@@ -106,16 +147,29 @@ extension MCPBridge {
 @MainActor private final class MCPConnection {
     nonisolated init() {}
     private let rpc = MCPProtocol()
+    private(set) var initialized = false
+    private var accepted = false
     private var executor: MCPToolExecutor?
 
     func reply(_ request: Data, agent: MCPPolicy.Agent, reader: ElementReader, directory: URL,
                authorized: @escaping @Sendable () -> Bool) async -> Data? {
+        guard !Task.isCancelled else { return nil }
         if executor == nil {
             executor = MCPToolExecutor(agent: agent, reader: reader, directory: directory, authorized: authorized)
         }
-        return await rpc.respond(request) { call in
+        let response = await rpc.respond(request) { call in
             guard let executor = self.executor else { return MCPResult("Unavailable", failed: true) }
             return await executor.execute(call)
         }
+        if !accepted, let response,
+           let object = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
+           let result = object["result"] as? [String: Any], result["serverInfo"] != nil {
+            accepted = true
+        } else if accepted, response == nil,
+                  let message = try? JSONSerialization.jsonObject(with: request) as? [String: Any],
+                  message["method"] as? String == "notifications/initialized" {
+            initialized = true
+        }
+        return response
     }
 }

@@ -13,6 +13,8 @@ if Headless.isOn && (CommandLine.arguments.contains("--verify-voice-ui") || Comm
             let observations: [String: Bool]
             if CommandLine.arguments.contains("--verify-about-window") {
                 observations = try await AboutWindow().probe()
+            } else if CommandLine.arguments.contains("agents_settings") {
+                observations = try await AgentsSettingsProbe.run()
             } else if CommandLine.arguments.contains("voice_integration") {
                 observations = try await VoiceIntegrationProbe.run()
             } else if CommandLine.arguments.contains("grounding_pixels") {
