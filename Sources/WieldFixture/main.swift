@@ -109,6 +109,27 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var buttonPresses = 0
 
     private var menuPressed = false
+    private var cover: NSPanel?
+
+    @objc private func updateCover() {
+        let flag = framesURL.deletingLastPathComponent().appendingPathComponent("occlude")
+        let wanted = FileManager.default.fileExists(atPath: flag.path)
+        guard wanted != (cover != nil) else { return }
+        if wanted {
+            let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
+            let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.level = .floating
+            panel.backgroundColor = .gray
+            panel.isOpaque = true
+            panel.orderFrontRegardless()
+            cover = panel
+        } else {
+            cover?.orderOut(nil)
+            cover = nil
+        }
+        writeFrames()
+    }
 
     @objc private func markFixture() {
         menuPressed = true
@@ -219,6 +240,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.ignoresMouseEvents = true
             window.orderFrontRegardless()
         } else {
+            Timer.scheduledTimer(timeInterval: 0.1, target: self, selector: #selector(updateCover),
+                                 userInfo: nil, repeats: true)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -275,6 +298,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let frames: [String: Any] = [
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "active": NSApp.isActive,
+            "occluded": cover?.isVisible == true,
+            "occluder": json(topLeft(cover?.frame ?? .zero)),
             "buttonPresses": buttonPresses,
             "menuPressed": menuPressed,
             "timesResignedActive": timesResignedActive,

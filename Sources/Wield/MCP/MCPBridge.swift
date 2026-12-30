@@ -84,7 +84,8 @@ enum MCPBridge {
 extension MCPBridge {
     @MainActor static func start(reader: ElementReader) throws {
         #if WIELD_TEST_HOOKS
-        guard Headless.isOn else { return }
+        guard Headless.isOn || DesktopRegressionProbe.live else { return }
+        if let directory { try DesktopRegressionProbe.start(directory, reader: reader) }
         #endif
         guard let directory else { return }
         let parent = directory.deletingLastPathComponent().path
