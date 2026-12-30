@@ -13,7 +13,7 @@ Press a shortcut, hover something in any app, and click. A small chat panel
 opens next to it. Your question goes to the model or command you chose, along
 with the text you pointed at. The app you pointed at stays in front.
 
-Wield is a native menu-bar app written in Swift. It uses Sparkle 2.11.0
+Wield is a native menu-bar app written in Swift. It uses Sparkle 2.11.1
 for signed updates. WieldCore has no third-party dependencies. MIT licensed.
 
 ## Build and run
@@ -88,6 +88,28 @@ a screenshot and text read from it. Screen Recording is required for
 those requests. Wield masks detected secure fields and refuses sensitive
 apps. Check the window for other private information before speaking.
 
+## MCP for coding agents (`Wield --mcp`)
+
+Start Wield, then configure your MCP client to run
+`/Applications/Wield.app/Contents/MacOS/Wield --mcp` over standard input
+and output. It connects to the running app through a local Unix socket.
+
+Give each agent a unique random token of 32 lowercase hex characters.
+Set `WIELD_MCP_TOKEN_FILE` to a private file containing the token, or set
+`WIELD_MCP_TOKEN` in the client’s environment. Keep tokens out of arguments.
+Register each agent in the JSON array at
+`~/Library/Application Support/Wield/MCP/agents.json`. Use a unique `id`,
+the lowercase SHA-256 hex digest of the token without a newline as
+`token_hash`, and an `apps` array of allowed bundle IDs. Both files must
+belong to you and have mode `0600`.
+
+Access defaults to read-only with no apps allowed. Sensitive apps stay
+blocked even if listed. Start with `look` to inspect the front window.
+Setting `read_only` to `false` enables `click`, `type`, `select`, `press`
+and `scroll`. Physically click **Allow session** for ordinary steps in
+that window. Risky steps require a separate **Allow once** click.
+`batch` needs an approved session and stops before a step that needs approval.
+
 ## Connections
 
 A connection is where your question goes. Add them in Settings.
@@ -156,7 +178,6 @@ graph TD
 ## Release
 
 1. Use `scripts/release.sh -n minor` to preview the next signed tag.
-   The first release targets `v0.1.0`.
 2. Run `scripts/cut-changelog.sh X.Y.Z` to move the Unreleased notes
    and set both bundle versions. Submit both files together for review.
 3. After approval, `scripts/release.sh minor` signs and pushes the tag

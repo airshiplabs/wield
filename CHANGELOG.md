@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Verification builds use their own macOS permission grants.
+- Wield logs the reason when the local MCP listener fails to start.
 - Wield accepts an action list only at the end of a reply.
 - Command connections omit Wield's MCP and verification variables.
 - About Wield now shows its full title and update button, including the
@@ -30,8 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
-- Sparkle 2.11.0 checks that you clicked a link in update notes before
-  opening it.
+- Sparkle 2.11.1 fixes memory safety issues in delta updates. Wield
+  rejects installer package updates.
+- Sparkle checks that you clicked a link in update notes before opening it.
 
 ## [0.1.0] - 2026-12-26
 
