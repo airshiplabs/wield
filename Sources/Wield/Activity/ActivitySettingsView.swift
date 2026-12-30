@@ -56,6 +56,7 @@ struct ActivitySheet: View {
                     .keyboardShortcut(.defaultAction)
                     .onExitCommand { dismiss() }
                 Button(role: .destructive) {
+                    guard !activity.busy else { return }
                     intent.apply(to: activity)
                     dismiss()
                 } label: { Text(verbatim: intent.action) }
@@ -95,13 +96,13 @@ struct ActivityProblem: View {
 
 struct ActivitySettingsView: View {
     let activity: ActivityController
-    @State private var confirmation: ActivityConfirmation?
+    @State var confirmation: ActivityConfirmation?
 
     var body: some View {
         Form {
             Section {
                 Text(verbatim: activity.explanation)
-                Text("The separate agent security log stays on.").foregroundStyle(.secondary)
+                Text("The separate agent security log stays on.").foregroundStyle(.primary)
             }
             Section {
                 Toggle("Save activity on this Mac", isOn: Binding(get: { activity.enabled }, set: { on in
@@ -120,11 +121,11 @@ struct ActivitySettingsView: View {
                     }
                 }
                 .disabled(activity.loadFailed)
-                Text("Older entries may be removed sooner when storage is full.").foregroundStyle(.secondary)
+                Text("Older entries may be removed sooner when storage is full.").foregroundStyle(.primary)
                 Button("Clear History…", role: .destructive) { confirmation = .clear }
                     .disabled(!activity.enabled || (activity.records.isEmpty && !activity.loadFailed))
             }
-            .disabled(activity.busy || activity.pendingPurge)
+            .disabled(activity.updating || activity.pendingPurge)
             Section { ActivityProblem(activity: activity) }
         }
         .formStyle(.grouped)

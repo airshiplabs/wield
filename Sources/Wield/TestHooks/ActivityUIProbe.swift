@@ -3,6 +3,42 @@ import SwiftUI
 import WieldCore
 
 @MainActor enum ActivityUIProbe {
+    private static func listScrollView(_ view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView, scroll.documentView is NSTableView { return scroll }
+        for subview in view.subviews {
+            if let scroll = listScrollView(subview) { return scroll }
+        }
+        return nil
+    }
+
+    private static func inertText(in view: NSView, expected: String, excluded: [String]) -> Bool {
+        var nodes = view.accessibilityChildren() ?? []
+        var found = false
+        var seen = Set<ObjectIdentifier>()
+        while let child = nodes.popLast() {
+            guard let node = child as? NSObject else { return false }
+            guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
+            // SwiftUI exposes the standard methods without protocol conformance.
+            // AppKit outline rows and cells expose only the attribute API.
+            func read(_ method: Selector, _ attribute: NSAccessibility.Attribute) -> AnyObject? {
+                if node.responds(to: method) { return node.perform(method)?.takeUnretainedValue() }
+                let query = NSSelectorFromString("accessibilityAttributeValue:")
+                guard node.responds(to: query) else { return nil }
+                return node.perform(query, with: attribute.rawValue)?.takeUnretainedValue()
+            }
+            let role = read(#selector(NSView.accessibilityRole), .role) as? String
+            guard seen.count <= 1000, role != nil, role != NSAccessibility.Role.link.rawValue else { return false }
+            let label = read(#selector(NSView.accessibilityLabel), .description) as? String
+            let value = read(#selector(NSView.accessibilityValue), .value) as? String
+            for text in [label, value].compactMap({ $0 }) {
+                if excluded.contains(where: { text.contains($0) }) { return false }
+                if text.contains(expected) { found = true }
+            }
+            nodes.append(contentsOf: read(#selector(NSView.accessibilityChildren), .children) as? [Any] ?? [])
+        }
+        return found
+    }
+
     static func run() async throws -> [String: Bool] {
         guard Headless.isOn, let output = Profile.verifyDirectory else { throw ControlError("No fixture") }
         let suite = "activity." + UUID().uuidString
@@ -20,29 +56,33 @@ import WieldCore
         let state = AppState(voice: VoicePreferences(defaults: defaults), activity: activity)
         var results = [String: Bool]()
         let fm = FileManager.default
+        let literal = "[Editor](example:)"
+        let excluded = ["probe-sec-9941", "top-secret-body", "\u{202E}"]
         activity.opened()
         defer { activity.closed() }
 
         func settle() async throws {
             let deadline = ContinuousClock.now + .seconds(2)
-            while activity.busy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-            guard !activity.busy else { throw ControlError("Operation timed out") }
+            while activity.updating && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+            guard !activity.updating else { throw ControlError("Operation timed out") }
         }
 
         func capture(_ name: String, filter: ActivityFilter = ActivityFilter(), expanded: UUID? = nil,
                      sheet: ActivityConfirmation? = nil) async throws {
             let size = switch name {
             case "compact": NSSize(width: 520, height: 400)
-            case "settings": NSSize(width: 540, height: 620)
+            case "settings", "disable": NSSize(width: 540, height: 620)
             default: NSSize(width: 720, height: 560)
             }
             state.settingsTab = "Activity"
+            var actions = CGRect.zero
             let body = Group {
-                if name == "settings" {
+                if name == "settings" || name == "disable" {
                     SettingsView(appState: state)
                 } else {
                     ActivityView(activity: activity, settings: {}, board: board,
-                                 filter: filter, expanded: expanded, selection: expanded)
+                                 filter: filter, expanded: expanded, selection: expanded,
+                                 simulateReducedMotion: name == "compact", reportActions: { actions = $0 })
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -54,6 +94,7 @@ import WieldCore
                         .shadow(radius: 12)
                 }
             }
+            .transformEnvironment(\.accessibilityEnabled) { if name == "inert" { $0 = true } }
             .environment(\.openURL, OpenURLAction { _ in .discarded })
             for mode in ["light", "dark"] {
                 let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size),
@@ -66,6 +107,23 @@ import WieldCore
                 try await Task.sleep(for: .milliseconds(200))
                 try await settle()
                 view.layoutSubtreeIfNeeded()
+                if name == "inert" {
+                    results["inert-" + mode] = inertText(in: view, expected: literal, excluded: excluded)
+                    continue
+                }
+                if name == "compact" {
+                    guard let scroll = listScrollView(view), let document = scroll.documentView else {
+                        throw ControlError("Missing timeline")
+                    }
+                    let clip = scroll.contentView
+                    let end = max(0, document.bounds.height - clip.bounds.height)
+                    clip.scroll(to: CGPoint(x: 0, y: document.isFlipped ? end : 0))
+                    scroll.reflectScrolledClipView(clip)
+                    try await Task.sleep(for: .milliseconds(120))
+                    view.layoutSubtreeIfNeeded()
+                    let visible = view.convert(clip.bounds, from: clip)
+                    results["compact-" + mode] = !actions.isEmpty && visible.contains(actions)
+                }
                 guard view.bounds.size == size, !NSApp.isActive, !panel.isKeyWindow, Headless.windowsInView.isEmpty,
                       let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                     throw ControlError("Unexpected view or desktop state")
@@ -107,6 +165,34 @@ import WieldCore
         else { throw ControlError("Missing targets") }
         results["secret"] = ActivityRecord(.mcpClick, target: editor, verdict: .asked, outcome: .completed,
                                           agentID: String(repeating: "a", count: 64)) == nil
+        let invalid = excluded.prefix(2).compactMap { ActivityTarget(bundleID: editor.bundleID, name: "Notes sk-" + $0) }
+        guard invalid.isEmpty, let agent = AgentActivity(activity, bundle: editor.bundleID,
+            name: "\u{202E}" + literal, agent: "task-runner") else { throw ControlError("Unexpected metadata") }
+        let secure = PointControl(id: 1, kind: .textField, label: "Private", isSecure: true)
+        let calls = [MCPCall(name: "click", arguments: ["label": "Private"]), MCPCall(name: "click", arguments: ["id": 1])]
+        results["secure"] = calls.allSatisfy { $0?.safeForHistory(in: [secure]) == false }
+        agent.finish(.click, .denied, .denied, control: 251)
+        agent.typedBeforeSubmit(.asked, control: 2)
+        agent.finish(.press, .asked, .paused, control: 2)
+        agent.dispatched(.type, .asked, .paused, control: 2)
+        await activity.waitForActivityWrites()
+        let rows = activity.records
+        guard let pressed = rows.first else { throw ControlError("Missing submitted action") }
+        results["submit"] = rows.map(\.actionKind) == [.mcpPress, .mcpType, .mcpClick]
+            && rows.map(\.outcome) == [.paused, .completed, .denied] && rows.last?.controlID == nil
+            && rows.allSatisfy { $0.timestamp == now }
+        try await capture("inert", expanded: pressed.id)
+        let bytes = try String(contentsOf: log, encoding: .utf8)
+        results["plain"] = activity.copy(pressed, to: board) && board.string(forType: .string) == pressed.details
+            && pressed.details.contains(literal) && !excluded.contains { bytes.contains($0) || pressed.details.contains($0) }
+        let future = now.addingTimeInterval(301)
+        guard let stale = ActivityRecord(.askWithoutPointing, target: nil, verdict: .notApplicable,
+            outcome: .completed, timestamp: future, now: future) else { throw ControlError("Invalid sample") }
+        activity.record(stale, token: activity.token)
+        await activity.waitForActivityWrites()
+        results["skipped"] = activity.records == rows && !activity.loadFailed && activity.notice == nil
+        activity.clearAll()
+        try await settle()
         let actions: [(ActivityActionKind, ActivityTarget, ActivityVerdict, ActivityOutcome, Int)] = [
             (.mcpType, editor, .denied, .denied, 0), (.voiceGuide, editor, .auto, .completed, 60),
             (.pointAsk, editor, .notApplicable, .completed, 86400), (.voiceMenu, editor, .asked, .failed, 172800),
@@ -145,14 +231,18 @@ import WieldCore
         try MCPAuditLog(path: audit.path).append(agent: "codex", bundle: editor.bundleID, kind: .type,
                                                 control: 10, verdict: .denied)
         let auditBytes = try Data(contentsOf: audit)
+        activity.reload()
         ActivityConfirmation.delete(first).apply(to: activity)
         try await settle()
         results["delete"] = !activity.records.contains(first) && !activity.copy(first, to: board)
             && activity.records.count == actions.count - 1
+        activity.reload()
         ActivityConfirmation.shorten(.week).apply(to: activity)
         try await settle()
         results["shorten"] = activity.retention == .week && !activity.records.contains(last)
         let token = activity.token
+        activity.reload()
+        activity.delete(UUID())
         ActivityConfirmation.clear.apply(to: activity)
         try await settle()
         activity.record(first, token: token)
@@ -162,6 +252,8 @@ import WieldCore
             && auditBytes == Data(contentsOf: audit)
         let obstacle = folder.appendingPathComponent("obstacle")
         try Data().write(to: obstacle)
+        activity.reload()
+        activity.clearAll()
         ActivityConfirmation.disable.apply(to: activity)
         try await settle()
         activity.enable()

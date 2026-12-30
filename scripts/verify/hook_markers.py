@@ -12,4 +12,7 @@ MARKERS = [
 ]
 # Swift can encode short literals inline. They are forbidden in the release too,
 # but only the longer command and type names reliably appear in strings output.
-EXCLUDED = MARKERS + ["AppDelegate+TestHooks", "AgentHandshakeProbe", "voice-press", "voice-release", "voice-state", "voice-lock"]
+EXCLUDED = MARKERS + [
+    "AppDelegate+TestHooks", "AgentHandshakeProbe", "voice-press", "voice-release", "voice-state", "voice-lock",
+    "ActivityKeyboardProbe", "verify-activity-keyboard",
+]

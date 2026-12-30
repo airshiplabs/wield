@@ -55,10 +55,24 @@ struct ActivityReplaySafetyTests {
 }
 
 struct ActivityRedactionTests {
+    @Test func ordinaryNamesAndIDsAreNotSecrets() throws {
+        for name in ["Fantasia", "East Asia", "Slovakia", "Standardbearer Studio"] {
+            for bundle in ["com.example.disk-utility", "com.airshiplabs.plaintask-dev"] {
+                let target = try #require(ActivityTarget(bundleID: bundle, name: name))
+                for agent in ["task-runner", "desk-agent"] {
+                    let record = try #require(ActivityRecord(.mcpLook, target: target, verdict: .auto,
+                                                            outcome: .completed, agentID: agent))
+                    let bytes = try record.line().dropLast()
+                    #expect(ActivityRecord.decode(bytes, now: .now)?.id == record.id)
+                }
+            }
+        }
+    }
+
     @Test func secretPatternsDropped() {
-        for part in ["sk-", "sk-ant-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxb-", "xoxa-",
+        for part in ["sk-", "SK-", "sk-ant-", "GHp_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxb-", "xoxa-",
                      "xoxp-", "xoxr-", "xoxs-", "AKIA", "ASIA", "AIza", "sk_live_", "sk_test_", "rk_live_",
-                     "rk_test_", "hf_", "npm_", "eyJ", "Bearer ", "-----BEGIN ", "https://user:pass@",
+                     "rk_test_", "hf_", "npm_", "eyJ", "Bearer ", "bearer ", "-----BEGIN ", "X-----begin ", "https://user:pass@",
                      String(repeating: "a0", count: 16)] {
             #expect(ActivityTarget(bundleID: "org.example", name: "Notes \(part)sample") == nil)
         }

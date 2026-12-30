@@ -43,6 +43,22 @@ struct ActivityStoreTests {
         #expect(lstat(directory.path, &info) < 0 && errno == ENOENT)
     }
 
+    @Test func skippedAppendAndEqualTimeOrderSurviveRewrite() throws {
+        defer { try? fm.removeItem(at: root) }
+        let now = Date(timeIntervalSince1970: 1_730_556_000)
+        let records = try (0..<3).map { _ in try row(now) }
+        for item in records { try run(.append(item), now: now) }
+        let bytes = try Data(contentsOf: file)
+        for offset in [301, -31 * 86400] {
+            let invalid = try row(now.addingTimeInterval(Double(offset)))
+            #expect(throws: ActivityStore.Skip.invalidAppend) { try run(.append(invalid), now: now) }
+        }
+        #expect(try Data(contentsOf: file) == bytes)
+        #expect(try run(.list, now: now) == Array(records.reversed()))
+        try run(.delete(records[0].id), now: now)
+        #expect(try run(.list, now: now) == [records[2], records[1]])
+    }
+
     @Test func singleDeleteAndClearRemoveBytesFromDisk() throws {
         defer { try? fm.removeItem(at: root) }
         let records = try (0..<3).map { _ in try row() }
@@ -173,7 +189,11 @@ struct ActivityStoreTests {
             }
         }
         var data = Data()
-        for offset in 0..<1050 { data.append(try row(Date.now.addingTimeInterval(-Double(offset))).line()) }
+        let sample = try row()
+        let line = String(decoding: try sample.line(), as: UTF8.self)
+        for _ in 0..<1050 {
+            data.append(contentsOf: line.replacingOccurrences(of: sample.id.uuidString, with: UUID().uuidString).utf8)
+        }
         try data.write(to: file)
         #expect(try run(.list).count == 1000)
         #expect(try Data(contentsOf: file).count <= ActivityStore.maxFileBytes)
@@ -182,7 +202,7 @@ struct ActivityStoreTests {
 
     @Test func concurrentAppendsAndDeletesPreserveIntegrity() async throws {
         defer { try? fm.removeItem(at: root) }
-        let records = try (0..<16).map { _ in try row() }
+        let records = try (0..<8).map { _ in try row() }
         let store = store, consent = enabled
         try await withThrowingTaskGroup(of: Void.self) { group in
             for (index, item) in records.enumerated() {
@@ -194,8 +214,11 @@ struct ActivityStoreTests {
             }
             try await group.waitForAll()
         }
-        #expect(try run(.list).count == 8)
-        #expect(try Data(contentsOf: file).split(separator: 10).count == 8)
+        let expected = Set(records.enumerated().compactMap { $0.offset.isMultiple(of: 2) ? nil : $0.element.id })
+        let lines = try Data(contentsOf: file).split(separator: 10)
+        #expect(lines.count == expected.count)
+        #expect(Set(lines.compactMap { ActivityRecord.decode($0, now: .now)?.id }) == expected)
+        #expect(try Set(run(.list).map(\.id)) == expected)
         for url in [directory, file, directory.appendingPathComponent(".activity.lock")] {
             var info = stat()
             #expect(lstat(url.path, &info) == 0)

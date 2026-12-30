@@ -346,9 +346,10 @@ def run(e):
                 check(e, "security log remains private", stat.S_IMODE(audit.stat().st_mode) == 0o600)
                 control = harness.Wield(session["socket"])
                 hook = "verify-activity-recording"
+                field = next(c["id"] for c in reader.look()["elements"] if c["registered"] and not c["isSecure"])
                 control.send(hook, enable=True)
                 harness.wait_for("opt-in", lambda: not control.send(hook)["busy"])
-                reader.tool("type", id=1, text="top-secret-body")
+                reader.tool("type", id=field, text="top-secret-body")
                 log = history / "activity.jsonl"
                 harness.wait_for("Activity record", log.exists)
                 rows = [json.loads(line) for line in log.read_text().splitlines()]

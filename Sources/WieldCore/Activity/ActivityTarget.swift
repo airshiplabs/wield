@@ -3,19 +3,32 @@ import Foundation
 enum ActivityRedactor {
     private static let markers = [
         "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxb-", "xoxa-", "xoxp-",
-        "xoxr-", "xoxs-", "akia", "asia", "aiza", "sk_live_", "sk_test_", "rk_live_", "rk_test_",
-        "hf_", "npm_", "eyj", "bearer ", "-----begin ", "://",
+        "xoxr-", "xoxs-", "sk_live_", "sk_test_", "rk_live_", "rk_test_",
+        "hf_", "npm_", "bearer ",
     ]
 
+    private static let exact = ["AKIA", "ASIA", "AIza", "eyJ"]
+    private static let width = (markers + exact).map(\.count).max() ?? 0
+
     static func containsSecretPattern(_ value: String) -> Bool {
-        guard value.unicodeScalars.prefix(257).count <= 256 else { return true }
-        let text = value.lowercased()
+        let scalars = value.unicodeScalars
+        guard scalars.prefix(257).count <= 256 else { return true }
+        if value.contains("://") || value.lowercased().contains("-----begin ") { return true }
         var run = 0
-        for byte in text.utf8 {
-            run = (48...57).contains(byte) || (97...102).contains(byte) ? run + 1 : 0
+        var boundary = true
+        for index in scalars.indices {
+            let scalar = scalars[index]
+            run = scalar.isASCII && scalar.properties.isHexDigit ? run + 1 : 0
             if run >= 32 { return true }
+            if boundary {
+                let token = String(scalars[index...].prefix(width))
+                if exact.contains(where: token.hasPrefix) || markers.contains(where: token.lowercased().hasPrefix) {
+                    return true
+                }
+            }
+            boundary = !CharacterSet.alphanumerics.contains(scalar)
         }
-        return markers.contains { text.contains($0) }
+        return false
     }
 }
 

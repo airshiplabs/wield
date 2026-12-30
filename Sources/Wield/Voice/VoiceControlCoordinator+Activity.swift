@@ -14,8 +14,9 @@ import WieldCore
     }
 
     func planEnded(_ guide: Bool, _ outcome: ActivityOutcome) {
+        let now = controller.clock()
         controller.record(ActivityRecord(guide ? .voiceGuide : .voiceAct, target: target,
-            verdict: outcome == .completed ? .auto : .notApplicable, outcome: outcome), token: token)
+            verdict: outcome == .completed ? .auto : .notApplicable, outcome: outcome, timestamp: now, now: now), token: token)
     }
 
     func finish(_ step: ActionStep, _ verdict: ActivityVerdict, _ outcome: ActivityOutcome) {
@@ -31,7 +32,9 @@ import WieldCore
         case .annotate: kind = .voiceAnnotate
         default: kind = .voiceAct
         }
-        controller.record(ActivityRecord(kind, target: target, verdict: verdict, outcome: outcome), token: token)
+        let now = controller.clock()
+        controller.record(ActivityRecord(kind, target: target, verdict: verdict,
+                                         outcome: outcome, timestamp: now, now: now), token: token)
     }
 }
 

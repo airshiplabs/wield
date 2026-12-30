@@ -53,6 +53,8 @@ public struct ActivityStore: Sendable {
         directory = profile.appendingPathComponent("Activity")
     }
 
+    public enum Skip: Error { case invalidAppend }
+
     public enum Operation: Sendable {
         case list, append(ActivityRecord), delete(UUID), clear, purge
     }
@@ -74,7 +76,7 @@ public struct ActivityStore: Sendable {
         if case let .append(row) = operation {
             guard row.timestamp >= cutoff, row.timestamp <= now.addingTimeInterval(300),
                   row.actionKind == .askWithoutPointing ||
-                    ActivityTarget(bundleID: row.bundleID, name: row.appName) != nil else { return [] }
+                    ActivityTarget(bundleID: row.bundleID, name: row.appName) != nil else { throw Skip.invalidAppend }
             addition = row
         }
 
@@ -104,7 +106,10 @@ public struct ActivityStore: Sendable {
         case .clear, .purge:
             try removeHistory(dir)
             if purge {
-                guard unlinkat(dir, lock, 0) == 0, rmdir(directory.path) == 0 else { throw Failure.io }
+                var current = stat()
+                guard unlinkat(dir, lock, 0) == 0, lstat(directory.path, &current) == 0,
+                      current.st_dev == info.st_dev, current.st_ino == info.st_ino,
+                      rmdir(directory.path) == 0 else { throw Failure.io }
             }
             return []
         default: break
@@ -123,7 +128,10 @@ public struct ActivityStore: Sendable {
         }
         var rewrite = bytes != data.count
         if let row = addition, !seen.contains(row.id) { rows.append(row) }
-        rows.sort { $0.timestamp == $1.timestamp ? $0.id.uuidString > $1.id.uuidString : $0.timestamp > $1.timestamp }
+        // Stable sort preserves execution order for events in the same millisecond.
+        // Disk is oldest first, the timeline is newest first.
+        rows.reverse()
+        rows.sort { $0.timestamp > $1.timestamp }
         if rows.count > Self.maxEntries {
             rows.removeLast(rows.count - Self.maxEntries)
             rewrite = true
@@ -165,7 +173,7 @@ public struct ActivityStore: Sendable {
     private func replace(_ rows: [ActivityRecord], in dir: Int32) throws {
         if rows.isEmpty { return try removeHistory(dir) }
         var data = Data()
-        for row in rows { data.append(try row.line()) }
+        for row in rows.reversed() { data.append(try row.line()) }
         guard data.count <= Self.maxFileBytes else { throw Failure.unsafe }
         let temp = ".\(UUID().uuidString).tmp"
         defer { unlinkat(dir, temp, 0) }
@@ -183,8 +191,23 @@ public struct ActivityStore: Sendable {
     }
 
     private func removeTemps(_ dir: Int32) throws {
-        for name in try FileManager.default.contentsOfDirectory(atPath: directory.path)
-            where name.hasPrefix(".") && name.hasSuffix(".tmp") {
+        let copy = dup(dir)
+        guard copy >= 0 else { throw Failure.io }
+        guard let stream = fdopendir(copy) else {
+            close(copy)
+            throw Failure.io
+        }
+        defer { closedir(stream) }
+        while true {
+            errno = 0
+            guard let entry = readdir(stream) else {
+                if errno != 0 { throw Failure.io }
+                return
+            }
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { bytes in
+                String(decoding: bytes.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
+            }
+            guard name.hasPrefix("."), name.hasSuffix(".tmp") else { continue }
             guard unlinkat(dir, name, 0) == 0 else { throw Failure.io }
         }
     }

@@ -15,7 +15,10 @@ final class ActivityController {
     @ObservationIgnored private var pruneTask: Task<Void, Never>?
     private(set) var retention: ActivityRetention
     private(set) var records = [ActivityRecord]()
-    private(set) var busy = false
+    private var mutations = 0
+    var busy: Bool { mutations > 0 }
+    private var reads = 0
+    var updating: Bool { busy || reads > 0 }
     private(set) var loadFailed = false
     private(set) var notice: String?
     private(set) var reset = 0
@@ -62,7 +65,7 @@ final class ActivityController {
     }
 
     func reload() {
-        guard enabled, !busy else { return }
+        guard enabled, !updating else { return }
         enqueue(.list)
     }
 
@@ -84,7 +87,7 @@ final class ActivityController {
     }
 
     func disableAndDelete() {
-        guard !busy else { return }
+        guard enabled || (pendingPurge && !busy) else { return }
         consent.disable()
         pruneTask?.cancel()
         persist()
@@ -94,7 +97,7 @@ final class ActivityController {
     }
 
     func clearAll() {
-        guard enabled, !busy else { return }
+        guard enabled else { return }
         consent.clear()
         enqueue(.clear)
     }
@@ -108,7 +111,7 @@ final class ActivityController {
         guard !busy, !pendingPurge else { return }
         retention = value
         defaults.set(value.rawValue, forKey: Self.retentionKey)
-        reload()
+        if enabled { enqueue(.list) }
     }
 
     func affected(by value: ActivityRetention) -> Int {
@@ -117,21 +120,38 @@ final class ActivityController {
     }
 
     private func enqueue(_ operation: ActivityStore.Operation) {
-        if operation.isInteractive {
-            busy = true
+        switch operation {
+        case .list: reads += 1
+        case .append: break
+        default:
+            mutations += 1
             notice = nil
         }
         queue.async { [weak self, store, consent, retention, clock] in
-            let rows = try? store.perform(operation, consent: consent, token: consent.token, retention: retention, now: clock())
+            let rows: [ActivityRecord]?
+            do {
+                rows = try store.perform(operation, consent: consent, token: consent.token,
+                                         retention: retention, now: clock())
+            } catch is ActivityStore.Skip {
+                return
+            } catch {
+                rows = nil
+            }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.consent.generation == consent.generation else { return }
+                guard let self else { return }
+                // Superseded work still owns its count. Only its result is stale.
+                switch operation {
+                case .list: self.reads -= 1
+                case .append: break
+                default: self.mutations -= 1
+                }
+                guard self.consent.generation == consent.generation else { return }
                 self.finished(operation, rows: rows)
             }
         }
     }
 
     private func finished(_ operation: ActivityStore.Operation, rows: [ActivityRecord]?) {
-        if operation.isInteractive { busy = false }
         guard let rows else {
             switch operation {
             case .list: loadFailed = true
@@ -150,16 +170,17 @@ final class ActivityController {
         records = viewers > 0 ? rows : []
     }
 
+    #if WIELD_TEST_HOOKS
+    func waitForActivityWrites() async {
+        await withCheckedContinuation { continuation in
+            queue.async { DispatchQueue.main.async { continuation.resume() } }
+        }
+    }
+    #endif
+
     func copy(_ row: ActivityRecord, to board: NSPasteboard) -> Bool {
         guard enabled, records.contains(row) else { return false }
         board.clearContents()
         return board.setString(row.details, forType: .string)
-    }
-}
-
-private extension ActivityStore.Operation {
-    var isInteractive: Bool {
-        if case .append = self { return false }
-        return true
     }
 }

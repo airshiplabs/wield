@@ -262,13 +262,14 @@ final class VoiceControlCoordinator: NSObject {
             await preview(step, scene: scene, finishes: true, history: history)
             return
         }
-        guard let scene = await scene(text, picture: true), active, scene.target.appPID == source,
+        let candidate = await scene(text, picture: true)
+        let history = candidate?.target.isSecure == false ? history : nil
+        guard let scene = candidate, active, scene.target.appPID == source,
               let bounds = scene.target.frame, await scene.current(), active else {
             history?.planEnded(guide, Task.isCancelled ? .cancelled : .failed)
             if !Task.isCancelled { bar.fail("Cannot read this window. Check Screen Recording access.") }
             return
         }
-        let history = scene.target.isSecure ? nil : history
         observed = scene
         let request = guide ? ChatRequest(guide: scene.context, messages: messages)
             : ChatRequest(context: scene.context, messages: messages, allowsActions: true)

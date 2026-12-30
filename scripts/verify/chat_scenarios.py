@@ -5,6 +5,7 @@ import plistlib
 from pathlib import Path
 
 import harness
+from point_scenarios import drag_region
 from app_session import GAP, adjacent, cdhash, screen_blocks, show
 
 
@@ -216,9 +217,13 @@ def first_run(run):
 
 
 def activity_capture(run):
-    if not run.headless:
-        return  # Fixture transcription never runs against a live desktop.
     name = "activity_capture"
+    if not run.headless:
+        result = run.wield.send("verify-activity-keyboard")
+        for key, check in (("return", "Return cancels disable"), ("escape", "Escape cancels disable"),
+                           ("search", "Delete edits only the search field")):
+            run.e.check(name, check, result.get(key) is True, True, result.get(key))
+        return
     folder = run.directory / "profile" / "Activity"
     log = folder / "activity.jsonl"
     run.e.check(name, "no history from earlier scenarios", not folder.exists(), "absent", folder.exists())
@@ -238,6 +243,22 @@ def activity_capture(run):
         run.ask(name, "probe-sec-9941")
         harness.wait_for("ask", lambda: recorded("ask_without_pointing"))
         run.settle()
+        before = log.read_bytes()
+        run.point_at(name, "password")
+        run.pick(name, "password")
+        request, _, _ = run.ask(name, "What kind of field is this?")
+        run.settle()
+        run.wield.send(hook, flush=True)
+        run.e.check(name, "asking about a secure field creates no entry",
+                    request is not None and log.read_bytes() == before, "unchanged log", len(rows()))
+        run.point_at(name, "label")
+        run.pick(name, "label")
+        run.ask(name, "Explain this label")
+        harness.wait_for("point", lambda: recorded("point_ask"))
+        run.settle()
+        drag_region(run)
+        harness.wait_for("region", lambda: recorded("point_region"))
+        run.settle()
         run.wield.send("voice-press")
         harness.wait_for("fixture microphone", lambda: run.wield.send("voice-state")["listening"])
         run.wield.send("voice-release")
@@ -246,8 +267,10 @@ def activity_capture(run):
         run.wield.send("voice-lock")
         text = log.read_text()
         run.e.check(name, "finalized chat and voice metadata only",
-                    len(rows()) == 2 and "probe-sec-9941" not in text and "top-secret-body" not in text,
-                    "two metadata rows", len(rows()))
+                    len(rows()) == 4 and all(s not in text for s in (
+                        "probe-sec-9941", "top-secret-body", "Explain this label", "What colour is this?", run.text("label")
+                    )),
+                    "four metadata rows", len(rows()))
     finally:
         run.wield.send(hook, enable=False)
         harness.wait_for("purge", lambda: not run.wield.send(hook)["pending"])

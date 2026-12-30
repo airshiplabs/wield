@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness
 from hook_markers import MARKERS, EXCLUDED
 import sparkle
-from app_session import Interference, Run, Watch, app_in_the_way, cdhash, watch
+from app_session import FIXTURE, Interference, Run, Watch, app_in_the_way, cdhash, watch
 from chat_scenarios import activity_capture, ask_without_pointing, cancel, command_connection, first_run, launch
 from point_scenarios import drag_region, paragraph_and_widen, point_and_ask, secure_fields, whole_window
 from ui_probe import about, activity, agents_settings, grounding_pixels, voice_integration, voice_overlay, voice_settings

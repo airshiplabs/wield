@@ -49,6 +49,14 @@ struct ActivityView: View {
     @State var expanded: UUID?
     @State var selection: UUID?
     @State private var confirmation: ActivityConfirmation?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if WIELD_TEST_HOOKS
+    var simulateReducedMotion = false
+    var reportActions: ((CGRect) -> Void)?
+    private var stationary: Bool { simulateReducedMotion || reduceMotion }
+    #else
+    private var stationary: Bool { reduceMotion }
+    #endif
     @State private var feedback = ""
     @State private var today = Date.now
     @FocusState private var searching: Bool
@@ -62,15 +70,15 @@ struct ActivityView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Activity history is off").font(.title2.bold())
                     Text(verbatim: activity.explanation)
-                    Text("The separate agent security log stays on.").foregroundStyle(.secondary)
+                    Text("The separate agent security log stays on.").foregroundStyle(.primary)
                     Button("Turn On Activity History") { activity.enable() }.buttonStyle(.borderedProminent)
                     settingsButton
                 }.frame(maxWidth: 360, alignment: .leading)
             } else {
                 ActivityProblem(activity: activity)
-                if activity.busy { ProgressView("Updating activity…").controlSize(.small) }
+                if activity.updating { ProgressView("Updating activity…").controlSize(.small) }
                 if activity.records.isEmpty {
-                    if !activity.busy {
+                    if !activity.updating {
                         Text("No activity yet").font(.title2.bold())
                         Text(verbatim: "New actions will appear here. History stays on this Mac for up to \(activity.retention.rawValue) days.")
                         settingsButton
@@ -81,6 +89,8 @@ struct ActivityView: View {
             }
         }
         .padding(16)
+        .transaction { if stationary { $0.disablesAnimations = true } }
+        .coordinateSpace(name: "ActivityContent")
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { today = activity.clock(); activity.opened() }
@@ -151,7 +161,7 @@ struct ActivityView: View {
         }
         Divider()
         HStack {
-            Text(verbatim: feedback.isEmpty ? count(rows.count) : feedback).foregroundStyle(.secondary)
+            Text(verbatim: feedback.isEmpty ? count(rows.count) : feedback).foregroundStyle(.primary)
             Spacer()
             settingsButton
             Button("Clear History…", role: .destructive) { confirmation = .clear }.disabled(activity.busy)
@@ -177,7 +187,7 @@ struct ActivityView: View {
                         entry(row).tag(row.id)
                     }
                 } header: {
-                    Text(verbatim: heading(day)).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: heading(day)).foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
                 }
             }
         }
@@ -216,7 +226,7 @@ struct ActivityView: View {
                         .frame(width: 12).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: row.actionKind.title).fontWeight(.medium)
-                        Text(verbatim: row.summary).font(.callout).foregroundStyle(.secondary)
+                        Text(verbatim: row.summary).font(.callout).foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
@@ -235,7 +245,12 @@ struct ActivityView: View {
                         .accessibilityLabel(Text(verbatim: "Delete entry, " + context))
                         .disabled(activity.busy)
                 }
-                Text("macOS may share copied text via Universal Clipboard.").font(.caption).foregroundStyle(.secondary)
+                #if WIELD_TEST_HOOKS
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("ActivityContent")) } action: {
+                    reportActions?($0)
+                }
+                #endif
+                Text("macOS may share copied text via Universal Clipboard.").font(.caption).foregroundStyle(.primary)
             }
         }
         .padding(.vertical, 4)

@@ -165,6 +165,14 @@ def activity(evidence):
         "off": "choosing retention before opt-in creates no history",
         "settings": "Settings and Activity use one isolated opt-in and retention period",
         "secret": "token-shaped agent identifiers stay out of Activity",
+        "inert-light": "literal Markdown and no links or private text in the light accessibility tree",
+        "inert-dark": "literal Markdown and no links or private text in the dark accessibility tree",
+        "secure": "secure IDs and suppressed labels skip denied history",
+        "submit": "submit records Type then paused Return once each with the fixture clock",
+        "plain": "sanitized details exclude fixture secrets and direction overrides on disk and clipboard",
+        "skipped": "a clock change cannot blank the timeline on skipped append",
+        "compact-light": "compact scrolling reaches both actions with Reduce Motion in light mode",
+        "compact-dark": "compact scrolling reaches both actions with Reduce Motion in dark mode",
         "filter": "search intersects source and result and counts expiring rows",
         "copy": "inspect-only details copy as plain text to a private pasteboard",
         "delete": "deletion removes one row and prevents stale copies",
@@ -186,7 +194,7 @@ def activity_images(evidence, directory, logs):
     for name in sorted(actual & set(expected)):
         data = (directory / name).read_bytes()
         state = expected[name]
-        size = (520, 400) if state == "compact" else (540, 620) if state == "settings" else (720, 560)
+        size = (520, 400) if state == "compact" else (540, 620) if state in ("settings", "disable") else (720, 560)
         pixels = (int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big"))
         valid = data.startswith(b"\x89PNG\r\n\x1a\n") and pixels in [size, tuple(x * 2 for x in size)]
         evidence.check("activity", f"{name} dimensions", valid, size, pixels)

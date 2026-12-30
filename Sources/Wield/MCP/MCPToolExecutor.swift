@@ -65,10 +65,8 @@ import WieldCore
             try audit.append(agent: agent.id, bundle: bundle, kind: call.tool,
                              control: call.arguments["id"] as? Int, verdict: .denied)
         } catch { return MCPResult("Audit unavailable", failed: true) }
-        let id = call.arguments["id"] as? Int
-        let secure = view?.controls.contains { $0.id == id && $0.isSecure } == true
-        if !secure && reason != "secure-field" && reason != "sensitive-app" {
-            history?.finish(call.tool, .denied, .denied, control: id)
+        if reason != "secure-field", reason != "sensitive-app", call.safeForHistory(in: view?.controls) {
+            history?.finish(call.tool, .denied, .denied, control: call.arguments["id"] as? Int)
         }
         return MCPResult(reason, failed: true)
     }
@@ -318,7 +316,7 @@ import WieldCore
         } catch { return MCPResult("Audit unavailable", failed: true) }
 
         let work = Task { @MainActor in
-            await self.apply(plan, to: target, view: view)
+            await self.apply(plan, to: target, view: view, verdict: approved ? .auto : .asked)
         }
         return await finish(work, call: call, view: view, changesForm: MCPPolicy.changesForm(plan.step, target: desc),
                             verdict: approved ? .auto : .asked, control: plan.control)
@@ -332,7 +330,7 @@ import WieldCore
         running = nil
         // The audit already contains the decision. Never record a second denial after dispatch.
         if !(await reader.stillFront(view)) { invalidate() }
-        history?.finish(call.tool, verdict, paused ? .paused : completed ? .completed : .failed, control: control)
+        history?.dispatched(call.tool, verdict, paused ? .paused : completed ? .completed : .failed, control: control)
         if paused { return MCPResult("Paused by user input", failed: true) }
         guard completed else {
             return MCPResult("Step unconfirmed. Check the window before retrying.", failed: true)
@@ -341,7 +339,7 @@ import WieldCore
         return MCPResult("\(call.tool.rawValue): done")
     }
 
-    private func apply(_ plan: Plan, to target: ActTarget, view: MCPWindow) async -> Bool {
+    private func apply(_ plan: Plan, to target: ActTarget, view: MCPWindow, verdict: ActivityVerdict) async -> Bool {
         let deadline = min(budget.deadline(agent), grant?.deadline ?? .infinity)
         guard await reader.mcpMatches(target, step: plan.step, view: view), !Task.isCancelled,
               authorized(), Self.now < deadline else { return false }
@@ -352,13 +350,17 @@ import WieldCore
             })
             else { return false }
             if !mutation.submits { return true }
+            history?.typedBeforeSubmit(verdict, control: plan.control)
             let key = ActionStep.key(.return, modifiers: [])
             guard await reader.mcpMatches(target, step: key, view: view), authorized(),
                   !budget.expired(agent, now: Self.now), !Task.isCancelled else { return false }
             do {
                 try audit.append(agent: agent.id, bundle: view.bundle, kind: .press, control: plan.control, verdict: .asked)
                 var pressed = false
-                defer { history?.finish(.press, .asked, pressed ? .completed : .failed, control: plan.control) }
+                defer {
+                    let outcome: ActivityOutcome = paused || Task.isCancelled ? .paused : pressed ? .completed : .failed
+                    history?.finish(.press, .asked, outcome, control: plan.control)
+                }
                 pressed = try await InputPoster.press(.return, modifiers: [], into: view.capture.pid) == nil
                 return pressed
             } catch { return false }
