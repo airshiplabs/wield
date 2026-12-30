@@ -15,7 +15,7 @@ struct WindowScan: Sendable {
     let truncated: Bool
     /// Global top-left points. Controls are normalized relative to bounds.
     let secureRects: [CGRect]
-    fileprivate let window: AXElementBox
+    let window: AXElementBox
     fileprivate let focus: AXElementBox?
     var hasFocus: Bool { focus != nil }
 
@@ -38,9 +38,16 @@ extension ElementReader {
         return (root, app)
     }
 
+    private func scanRoot(_ root: AXUIElement, pid: pid_t) -> AXUIElement? {
+        #if WIELD_TEST_HOOKS
+        if Headless.fixturePID == pid { return frontWindow(pid: pid) }
+        #endif
+        return element(root, kAXFocusedWindowAttribute) ?? element(root, kAXMainWindowAttribute)
+    }
+
     func activeWindow(pid: pid_t) -> (AXUIElement, NSRunningApplication, CGRect)? {
         guard let (root, app) = activeApplication(pid: pid),
-              let window = element(root, kAXFocusedWindowAttribute) ?? element(root, kAXMainWindowAttribute),
+              let window = scanRoot(root, pid: pid),
               allowedApp(for: window, pid: pid) != nil, let bounds = frame(of: window),
               !bounds.isEmpty, !bounds.isInfinite, bounds.size.width > 0, bounds.size.height > 0,
               [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].allSatisfy(\.isFinite) else { return nil }
@@ -68,7 +75,7 @@ extension ElementReader {
         return nil
     }
 
-    private func scanWindow() -> WindowScan? {
+    func scanWindow() -> WindowScan? {
         guard let pid = focusedAppPID(), let (window, app, bounds) = activeWindow(pid: pid),
               let id = app.bundleIdentifier, let name = app.localizedName else { return nil }
         let root = AXUIElementCreateApplication(pid)

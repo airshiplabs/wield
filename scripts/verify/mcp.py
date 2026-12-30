@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Headless MCP transport, policy and fixture verification."""
+import base64
 import hashlib
 import json
 import os
 from pathlib import Path
 import secrets
-import select
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -15,20 +16,11 @@ import time
 import uuid
 
 import harness
+from mcp_client import CLI, INITIALIZE, Client, request
 
 
 APP = "com.airshiplabs.wield.fixture"
 ROOT = Path.home() / "Library/Application Support/Wield"
-CLI = [harness.WIELD_BINARY, "--mcp"]
-INITIALIZE = {"protocolVersion": "2025-06-18", "capabilities": {},
-              "clientInfo": {"name": "verify", "version": "1"}}
-
-
-def request(method, params=None, number=1):
-    message = {"jsonrpc": "2.0", "method": method, "params": params or {}}
-    if number is not None:
-        message["id"] = number
-    return json.dumps(message).encode() + b"\n"
 
 
 def check(evidence, label, ok):
@@ -41,61 +33,6 @@ def private(path, content):
         f.write(content)
 
 
-class Client:
-    def __init__(self, env):
-        self.env = env
-        self.number = 0
-
-    def __enter__(self):
-        self.process = subprocess.Popen(CLI, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        return self
-
-    def __exit__(self, *_):
-        self.process.stdin.close()
-        try:
-            self.process.wait(timeout=3)
-        finally:
-            if self.process.poll() is None:
-                self.process.kill()
-                self.process.wait()
-        if self.process.stdout.read() or self.process.returncode:
-            raise harness.Failure("Unexpected CLI output or exit status")
-
-    def send(self, method, params=None):
-        self.number += 1
-        self.process.stdin.write(request(method, params, self.number))
-        self.process.stdin.flush()
-
-    def reply(self):
-        if not select.select([self.process.stdout], [], [], 8)[0]:
-            raise harness.Failure("No response")
-        response = json.loads(self.process.stdout.readline())
-        if (response.get("id") != self.number or response.get("jsonrpc") != "2.0"
-                or ("error" in response) == ("result" in response)):
-            raise harness.Failure("Invalid JSON-RPC response")
-        return response
-
-    def rpc(self, method, **params):
-        self.send(method, params)
-        return self.reply()["result"]
-
-    def initialize(self):
-        self.rpc("initialize", **INITIALIZE)
-        self.process.stdin.write(request("notifications/initialized", number=None))
-        self.rpc("ping")
-
-    def tool(self, name, **args):
-        return self.rpc("tools/call", name=name, arguments=args)
-
-    def look(self):
-        result = self.tool("look", max_elements=250)
-        if result["isError"]:
-            raise harness.Failure("look failed")
-        text = result["content"][0]["text"]
-        body = text.split("<pointed_content>")[1].split("</pointed_content>")[0]
-        return json.loads(body)
-
-
 def dropped(path, data):
     with socket.socket(socket.AF_UNIX) as conn:
         conn.settimeout(2)
@@ -105,6 +42,121 @@ def dropped(path, data):
             return not conn.recv(1)
         except (BrokenPipeError, ConnectionResetError):
             return True
+
+
+def error(result, reason):
+    return result["isError"] and reason in result["content"][0]["text"]
+
+
+def check_visual(e, reader, env, directory, frames):
+    window = reader.look(ocr="never")
+    denied = directory / "no-pixels"
+    denied.touch()
+    try:
+        check(e, "screen permission required", error(reader.tool("screenshot"), "Screen Recording")
+              and error(reader.tool("look", ocr="always"), "Screen Recording"))
+        check(e, "auto still returns AX", "ocr" not in reader.look(ocr="auto"))
+    finally:
+        denied.unlink()
+    check(e, "OCR policy", "ocr" not in window and "ocr" not in reader.look()
+          and "forest" in json.dumps(reader.look(ocr="always")["ocr"]).lower()
+          and "ocr" not in reader.look(max_elements=1))
+    reader.look()
+    images = []
+    for marked in (False, True):
+        result = reader.tool("screenshot", annotated=marked)
+        if result["isError"]:
+            raise harness.Failure(result["content"][0]["text"])
+        text, image = result["content"]
+        png = base64.b64decode(image["data"], validate=True)
+        check(e, "bounded PNG with fenced metadata", image["type"] == "image" and image["mimeType"] == "image/png"
+              and png.startswith(b"\x89PNG\r\n\x1a\n") and len(png) <= 2 << 20
+              and "<pointed_content>" in text["text"] and "</pointed_content>" in text["text"])
+        e.picture_path("marked" if marked else "plain").write_bytes(png)
+        images.append(png)
+    check(e, "annotations change the image", images[0] != images[1])
+    check(e, "read-only refuses menu and points", error(reader.tool("menu", query="Marker"), "read-only")
+          and error(reader.tool("click_point", x=0, y=0), "read-only"))
+    state = harness.read_json(frames)
+    x, y, width, height = window["bounds"]
+
+    def point(name):
+        pos = state[name]["point"]
+        return {"x": (pos["x"] - x) / width, "y": (pos["y"] - y) / height}
+
+    with Client(env) as client:
+        client.initialize()
+        client.look()
+        check(e, "point refuses password", error(client.tool("click_point", **point("password")), "secure-field"))
+        client.look()
+        (directory / "allow-session").touch()
+        blank = client.tool("batch", steps=[{"tool": "click_point", **point("canvas")}])
+        check(e, "blank point stops approved session", error(blank, "requiring approval"))
+        client.look()
+        check(e, "blank point needs hardware", error(client.tool("click_point", **point("canvas")), "Physical approval"))
+        client.look()
+        ordinary = directory / "allow-ordinary"
+        ordinary.touch()
+        named = client.tool("click_point", **point("button"))
+        check(e, "named point consumes ordinary approval and headless mode blocks posting",
+              not ordinary.exists() and error(named, "Step unconfirmed")
+              and harness.read_json(frames)["buttonPresses"] == 0)
+        client.look()
+        matches = client.tool("menu", query="marker")
+        check(e, "ambiguous menu paths", error(matches, "Tools > First Marker")
+              and error(matches, "Tools > Fixture Marker"))
+        client.look()
+        (directory / "allow-session").touch()
+        risky = client.tool("batch", steps=[{"tool": "menu", "path": "Tools > Empty Trash"}])
+        check(e, "menu stops approved session", error(risky, "requiring approval")
+              and not harness.read_json(frames)["menuPressed"])
+        client.look()
+        check(e, "menu shortcut needs hardware", error(client.tool("menu", query="⌘K"), "Physical approval"))
+        client.look()
+        (directory / "allow-once").touch()
+        answer = client.tool("menu", path="Tools > Fixture Marker")
+        check(e, "one approval invokes a closed menu item", not answer["isError"]
+              and harness.wait_for("menu action", lambda: harness.read_json(frames)["menuPressed"], timeout=3))
+
+
+def check_drift(e, env, directory, frames):
+    with Client(env) as client:
+        client.initialize()
+        client.look()
+        hold = directory / "hold-approval"
+        hold.touch()
+        (directory / "allow-ordinary").touch()
+        client.send("tools/call", {"name": "click", "arguments": {"label": "Show details"}})
+        try:
+            harness.wait_for("approval", (directory / "hold-approval.started").exists, timeout=3)
+            os.kill(harness.read_json(frames)["pid"], signal.SIGUSR1)
+            harness.wait_for("fixture change", lambda: harness.read_json(frames)["secure"], timeout=3)
+        finally:
+            hold.unlink()
+        check(e, "duplicate during approval prevents click", error(client.reply()["result"], "Target changed during approval")
+              and harness.read_json(frames)["details"])
+        ids = [str(c["id"]) for c in client.look()["elements"] if c["label"] == "Show details"]
+        check(e, "ambiguous label lists both IDs", len(ids) == 2 and
+              error(client.tool("click", label="Show details"), "Matching control IDs: " + ", ".join(ids)))
+
+        controls = client.look()["elements"]
+        checkbox = next(c for c in controls if c["kind"] == "checkBox" and c["label"] == "Show details")
+        (directory / "allow-once").touch()
+        answer = client.tool("click", id=checkbox["id"])
+        check(e, "explicit ID selects only the requested duplicate", checkbox["registered"]
+              and not answer["isError"] and not harness.read_json(frames)["details"])
+
+        os.kill(harness.read_json(frames)["pid"], signal.SIGUSR1)
+        harness.wait_for("canvas only", lambda: harness.read_json(frames)["canvasOnly"], timeout=3)
+        sparse = client.look()
+        check(e, "canvas AX scan is complete", not sparse["truncated"])
+        check(e, "canvas retains window buttons", sum(c["kind"] == "button" for c in sparse["elements"]) >= 3)
+        check(e, "title bar buttons do not suppress automatic OCR", "ocr" in sparse)
+        text = " ".join(token["text"] for token in sparse["ocr"]).lower()
+        check(e, "automatic OCR reads painted text", "forest" in text)
+        check(e, "automatic OCR excludes both secure fields",
+              sum(c["isSecure"] for c in sparse["elements"]) == 2 and "visible before" not in text
+              and "fixture sample" not in text)
 
 
 def check_grants(e, env, frames, directory, click, button, field):
@@ -149,6 +201,7 @@ def fixture(e, session, directory, writer, reader):
     if not harness.Wield(session["socket"]).state()["accessibility"]:
         e.blocked("mcp", "AX look and writes", "Accessibility is off for WieldVerify")
         return
+    check_visual(e, reader, writer.env, directory, frames)
     window = writer.look()
     controls = window["elements"]
     check(e, "front app and bounds", window["app"] == APP and len(window["bounds"]) == 4)
@@ -207,6 +260,7 @@ def fixture(e, session, directory, writer, reader):
     paused = writer.tool("batch", steps=[click, click])
     check(e, "input pauses before step two", paused["isError"] and "Paused by user input"
           in paused["content"][0]["text"] and harness.read_json(frames)["details"])
+    check_drift(e, writer.env, directory, frames)
     audit = (directory / "audit.jsonl").read_text()
     check(e, "typed text and secure probe absent", sample not in audit and "Wield fixture sample" not in audit
           and "Wield fixture sample" not in json.dumps(window)
@@ -268,8 +322,8 @@ def run(e):
                 reader.initialize()
                 writer.initialize()
                 tools = reader.rpc("tools/list")["tools"]
-                check(e, "stale socket recovered and seven tools listed", {t["name"] for t in tools} ==
-                      {"look", "click", "type", "select", "scroll", "press", "batch"})
+                check(e, "stale socket recovered and ten tools listed", {t["name"] for t in tools} ==
+                      {"look", "click", "screenshot", "menu", "click_point", "type", "select", "scroll", "press", "batch"})
                 result = reader.tool("click", id=1)
                 check(e, "read-only refusal", result["isError"] and result["content"][0]["text"] == "policy: read-only")
                 audit = directory / "audit.jsonl"

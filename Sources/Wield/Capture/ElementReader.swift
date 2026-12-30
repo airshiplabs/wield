@@ -268,7 +268,7 @@ final class ElementReader: @unchecked Sendable {
         )
     }
 
-    private func appElement(for pid: pid_t) -> AXUIElement {
+    func appElement(for pid: pid_t) -> AXUIElement {
         if let known = appElements[pid] { return known }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
@@ -495,14 +495,20 @@ extension ElementReader {
 struct ActCapture: Sendable {
     let context: PointContext
     let pid: pid_t
-    fileprivate let app: NSRunningApplication
+    let app: NSRunningApplication
     fileprivate let edit: EditTarget?
-    fileprivate let controls: [Int: ActTarget]
+    let controls: [Int: ActTarget]
+    let isMCP: Bool
+
+    func registered(_ id: Int) -> Bool {
+        if isMCP { return controls[id]?.description.label != nil }
+        return context.actions.canTarget(control: id)
+    }
 }
 
 struct ActTarget: Sendable {
     let description: StepTarget
-    fileprivate let element: AXElementBox
+    let element: AXElementBox
 }
 
 private struct EditTarget: Sendable {
@@ -551,7 +557,7 @@ extension ElementReader {
         let scan = scanControls(from: root, app: app)
         guard canReadText(root), edit.map({ canReadText($0.element.element) }) ?? true else { return nil }
         context.actions = .element(text: editable, controls: scan.controls, listCut: scan.cut)
-        return ActCapture(context: context, pid: target.pid, app: app, edit: edit, controls: scan.targets)
+        return ActCapture(context: context, pid: target.pid, app: app, edit: edit, controls: scan.targets, isMCP: false)
     }
 
     func allowedApp(for node: AXUIElement, pid: pid_t) -> NSRunningApplication? {
@@ -617,7 +623,7 @@ extension ElementReader {
         return scan
     }
 
-    private func protectedTarget(_ node: AXUIElement, kind: PointControl.Kind?, app: NSRunningApplication) -> ActTarget {
+    func protectedTarget(_ node: AXUIElement, kind: PointControl.Kind?, app: NSRunningApplication) -> ActTarget {
         let target = StepTarget(
             appPID: app.processIdentifier, appName: app.localizedName ?? "", bundleIdentifier: app.bundleIdentifier,
             kind: kind, label: nil, isSecure: true, takesText: false, frame: nil, place: .unread
@@ -625,7 +631,7 @@ extension ElementReader {
         return ActTarget(description: target, element: AXElementBox(element: node))
     }
 
-    private func describeAction(_ node: AXUIElement, kind: PointControl.Kind?, app: NSRunningApplication) -> ActTarget {
+    func describeAction(_ node: AXUIElement, kind: PointControl.Kind?, app: NSRunningApplication) -> ActTarget {
         guard canReadText(node) else { return protectedTarget(node, kind: kind, app: app) }
         let labels: [String]
         if let kind {
@@ -893,7 +899,7 @@ extension ElementReader {
             guard let edit = capture.edit else { return nil }
             node = edit.element.element
         case let .press(id), let .type(_, id?):
-            guard capture.context.actions.canTarget(control: id), let saved = capture.controls[id] else { return nil }
+            guard capture.registered(id), let saved = capture.controls[id] else { return nil }
             node = saved.element.element
             scanned = saved.description
         case .key, .type(_, nil):
@@ -1102,48 +1108,7 @@ extension ElementReader {
     }
 }
 
-// MARK: - MCP window and registered controls
-
-struct MCPWindow: Sendable {
-    let capture: ActCapture
-    let bundle: String
-    let bounds: CGRect
-    let controls: [PointControl]
-    let cut: Bool
-    fileprivate let window: AXElementBox
-}
-
 extension ElementReader {
-    private func frontWindow(pid: pid_t) -> AXUIElement? {
-        guard focusedAppPID() == pid else { return nil }
-        let app = appElement(for: pid)
-        #if WIELD_TEST_HOOKS
-        if Headless.fixturePID == pid {
-            return (copy(app, kAXWindowsAttribute) as? [AXUIElement])?.first
-        }
-        #endif
-        return element(app, kAXFocusedWindowAttribute)
-    }
-
-    private func current(_ view: MCPWindow) -> Bool {
-        guard !view.capture.app.isTerminated, let window = frontWindow(pid: view.capture.pid),
-              CFEqual(window, view.window.element), frame(of: window) == view.bounds,
-              allowedApp(for: window, pid: view.capture.pid) == view.capture.app else { return false }
-        return true
-    }
-
-    func stillFront(_ view: MCPWindow) async -> Bool {
-        await onQueue { self.current(view) }
-    }
-
-    func sameWindow(_ previous: MCPWindow, _ fresh: MCPWindow) async -> Bool {
-        await onQueue {
-            previous.capture.pid == fresh.capture.pid && previous.bundle == fresh.bundle
-                && !previous.capture.app.isTerminated && previous.bounds == fresh.bounds
-                && CFEqual(previous.window.element, fresh.window.element)
-        }
-    }
-
     func mcpWindow(pid: pid_t, bundle: String, title: String?, limit: Int) async -> MCPWindow? {
         await onQueue {
             guard let window = self.frontWindow(pid: pid),
@@ -1155,9 +1120,10 @@ extension ElementReader {
             let scan = self.scanControls(from: window, app: app, limit: limit)
             let context = PointContext(appName: name, windowTitle: actual,
                 actions: .element(text: .readOnly, controls: scan.controls, listCut: scan.cut))
-            let capture = ActCapture(context: context, pid: pid, app: app, edit: nil, controls: scan.targets)
+            let capture = ActCapture(context: context, pid: pid, app: app, edit: nil, controls: scan.targets, isMCP: true)
             let view = MCPWindow(capture: capture, bundle: bundle, bounds: bounds,
-                                 controls: scan.controls, cut: scan.cut, window: AXElementBox(element: window))
+                                 controls: scan.controls, cut: scan.cut, window: AXElementBox(element: window),
+                                 needsOCR: !scan.cut && self.sparseContent(scan.targets))
             return self.current(view) ? view : nil
         }
     }
@@ -1173,7 +1139,13 @@ extension ElementReader {
 
     func mcpMatches(_ target: ActTarget, step: ActionStep, view: MCPWindow) async -> Bool {
         await onQueue {
-            self.unchanged(target, step: step, in: view.capture) && self.matchesWindow(target, view)
+            if case let .click(point) = step {
+                guard let fresh = self.pointTarget(point, view: view), !fresh.description.isSecure,
+                      fresh.description == target.description, CFEqual(fresh.element.element, target.element.element)
+                else { return false }
+                return self.current(view)
+            }
+            return self.unchanged(target, step: step, in: view.capture) && self.matchesWindow(target, view)
         }
     }
 

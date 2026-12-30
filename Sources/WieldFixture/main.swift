@@ -84,6 +84,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     static let levelBeneathWallpaper = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 2)
 
+    private let mcp = ProcessInfo.processInfo.environment["WIELD_FIXTURE_MCP"] == "1"
     private let framesURL: URL
     private let headless: Bool
     private static let contentSize = CGSize(width: 640, height: 760)
@@ -166,12 +167,15 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let tools = NSMenu(title: "Tools")
         tools.addItem(withTitle: "First Marker", action: #selector(markFixture), keyEquivalent: "").target = self
         var nested = tools
-        for level in 1...16 {
+        for level in 1...(mcp ? 1 : 16) {
             let child = NSMenu(title: "Level \(level)")
             nested.addItem(withTitle: child.title, action: nil, keyEquivalent: "").submenu = child
             nested = child
         }
         nested.addItem(withTitle: "Deep Marker", action: #selector(markFixture), keyEquivalent: "").target = self
+        if mcp {
+            tools.addItem(withTitle: "Empty Trash", action: #selector(markFixture), keyEquivalent: "").target = self
+        }
         tools.addItem(withTitle: "Fixture Marker", action: #selector(markFixture), keyEquivalent: "k").target = self
         menu.addItem(withTitle: "Tools", action: nil, keyEquivalent: "").submenu = tools
         NSApp.mainMenu = menu
@@ -187,7 +191,18 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         signal(SIGUSR1, SIG_IGN)
         secureSignal.setEventHandler { [weak self] in
             guard let self else { return }
+            if self.mcp && self.changing.accessibilitySubrole() == .secureTextField {
+                for control in [self.button, self.details, self.choice, self.plain, self.subject, self.scroll] as [NSView] {
+                    control.isHidden = true
+                }
+                // Hiding the text area moves focus to the password field, which blocks window capture.
+                self.window.makeFirstResponder(nil)
+                self.saveFixtureImage()
+                self.writeFrames()
+                return
+            }
             self.changing.setAccessibilitySubrole(.secureTextField)
+            if self.mcp { self.button.title = self.details.title }
             self.writeFrames()
         }
         secureSignal.resume()
@@ -207,7 +222,23 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
-        DispatchQueue.main.async { self.writeFrames() }
+        DispatchQueue.main.async {
+            self.saveFixtureImage()
+            self.writeFrames()
+        }
+    }
+
+    private func saveFixtureImage() {
+        if self.mcp && self.headless {
+            // Render the fixture's own window, including its title bar, without reading the screen.
+            guard let frame = self.window.contentView?.superview,
+                  let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { fatalError() }
+            frame.cacheDisplay(in: frame.bounds, to: bitmap)
+            guard let data = bitmap.representation(using: .png, properties: [:]) else { fatalError() }
+            do {
+                try data.write(to: self.framesURL.deletingPathExtension().appendingPathExtension("png"), options: .atomic)
+            } catch { fatalError("Could not save the fixture image: \(error)") }
+        }
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -260,6 +291,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "subject": subject.stringValue,
             "choice": choice.titleOfSelectedItem ?? "",
             "details": details.state == .on,
+            "canvasOnly": button.isHidden,
             "secure": changing.accessibilitySubrole() == .secureTextField,
             "canvas": element(screenFrame(of: canvas), text: ""),
         ]

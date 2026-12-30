@@ -1,11 +1,19 @@
 import Foundation
 
 public enum MCPTool: String, CaseIterable, Sendable {
-    case look, click, type, select, press, scroll, batch
+    case look, screenshot, click, menu, type, select, press, scroll, batch
+    case clickPoint = "click_point"
+
+    public var readOnly: Bool { self == .look || self == .screenshot }
+    fileprivate var batchable: Bool { !readOnly && self != .batch }
+    private static let ocrModes = ["auto", "always", "never"]
 
     private var fields: [String: String] {
         switch self {
-        case .look: ["window": "string", "max_elements": "integer"]
+        case .look: ["window": "string", "max_elements": "integer", "ocr": "string"]
+        case .screenshot: ["annotated": "boolean"]
+        case .clickPoint: ["x": "number", "y": "number"]
+        case .menu: ["path": "string", "query": "string"]
         case .click: ["id": "integer", "label": "string"]
         case .type: ["id": "integer", "text": "string", "replace": "boolean", "submit": "boolean"]
         case .select: ["id": "integer", "option": "string"]
@@ -17,6 +25,7 @@ public enum MCPTool: String, CaseIterable, Sendable {
 
     private var required: [String] {
         switch self {
+        case .clickPoint: ["x", "y"]
         case .type: ["text"]
         case .select: ["id", "option"]
         case .press: ["key"]
@@ -32,13 +41,20 @@ public enum MCPTool: String, CaseIterable, Sendable {
         for name in ["id", "max_elements"] where properties[name] != nil {
             properties[name] = ["type": "integer", "minimum": 1, "maximum": 250]
         }
+        if self == .look { properties["ocr"] = ["enum": Self.ocrModes, "default": "auto"] }
+        if self == .clickPoint {
+            for axis in required {
+                properties[axis] = ["type": "number", "minimum": 0, "maximum": 1,
+                                    "description": "Fraction from the window’s top-left corner"]
+            }
+        }
         if self == .scroll {
             properties["direction"] = ["enum": ["up", "down"]]
             properties["lines"] = ["type": "integer", "minimum": 1, "maximum": 100]
         }
         if self == .batch {
             properties["steps"] = ["type": "array", "minItems": 1, "maxItems": 20,
-                "items": ["oneOf": Self.allCases.filter { $0 != .batch && $0 != .look }.map { tool in
+                "items": ["oneOf": Self.allCases.filter(\.batchable).map { tool in
                     var step = tool.schema
                     var fields = step["properties"] as? [String: Any] ?? [:]
                     fields["tool"] = ["const": tool.rawValue]
@@ -54,6 +70,7 @@ public enum MCPTool: String, CaseIterable, Sendable {
         var schema: [String: Any] = ["type": "object", "properties": properties, "required": required,
                                      "additionalProperties": false]
         if self == .click { schema["oneOf"] = [["required": ["id"]], ["required": ["label"]]] }
+        if self == .menu { schema["oneOf"] = [["required": ["path"]], ["required": ["query"]]] }
         return schema
     }
 
@@ -64,6 +81,9 @@ public enum MCPTool: String, CaseIterable, Sendable {
             case "string":
                 guard let text = value as? String, text.utf8.count <= 16384,
                       !text.isEmpty || key == "text" else { return false }
+            case "number":
+                guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                      number.doubleValue.isFinite, (0...1).contains(number.doubleValue) else { return false }
             case "integer":
                 guard MCPProtocol.integer(value) != nil else { return false }
             case "boolean":
@@ -74,7 +94,14 @@ public enum MCPTool: String, CaseIterable, Sendable {
         }
         if let id = args["id"] as? Int, !(1...250).contains(id) { return false }
         switch self {
-        case .look: return (1...250).contains(args["max_elements"] as? Int ?? 250)
+        case .look:
+            return (1...250).contains(args["max_elements"] as? Int ?? 250)
+                && Self.ocrModes.contains(args["ocr"] as? String ?? "auto")
+        case .menu:
+            if let query = args["query"] as? String { return args["path"] == nil && ActionReply.validName(query) }
+            guard let path = args["path"] as? String else { return false }
+            let parts = path.components(separatedBy: ">")
+            return (2...16).contains(parts.count) && parts.allSatisfy(ActionReply.validName)
         case .click: return (args["id"] == nil) != (args["label"] == nil)
         case .press:
             guard let key = args["key"] as? String, key == "enter" || ActionKey(rawValue: key) != nil,
@@ -101,7 +128,7 @@ public struct MCPCall {
         if tool == .batch {
             guard let steps = arguments["steps"] as? [[String: Any]], (1...20).contains(steps.count) else { return nil }
             for var item in steps {
-                guard let name = item.removeValue(forKey: "tool") as? String, name != "batch", name != "look",
+                guard let name = item.removeValue(forKey: "tool") as? String, MCPTool(rawValue: name)?.batchable == true,
                       let call = MCPCall(name: name, arguments: item) else { return nil }
                 calls.append(call)
             }
@@ -113,7 +140,9 @@ public struct MCPCall {
 public struct MCPResult {
     public let text: String
     public let failed: Bool
-    public init(_ text: String, failed: Bool = false) {
+    public let png: Data?
+    public init(_ text: String, failed: Bool = false, png: Data? = nil) {
+        self.png = png
         self.text = text
         self.failed = failed
     }
@@ -122,6 +151,7 @@ public struct MCPResult {
 /// One instance per transport. No notification, including an id-less
 /// tools/call, can dispatch an action.
 public final class MCPProtocol {
+    public static let replyLimit = 4 << 20
     private enum Phase { case new, initialized, ready }
     private var phase = Phase.new
     public init() {}
@@ -188,7 +218,13 @@ public final class MCPProtocol {
                   let args = (params["arguments"] ?? [:]) as? [String: Any],
                   let call = MCPCall(name: name, arguments: args) else { return invalid }
             let answer = await execute(call)
-            return result(["content": [["type": "text", "text": answer.text]], "isError": answer.failed])
+            var content = [["type": "text", "text": answer.text]]
+            if let png = answer.png, !answer.failed {
+                content.append(["type": "image", "mimeType": "image/png", "data": png.base64EncodedString()])
+            }
+            let reply = result(["content": content, "isError": answer.failed])
+            guard reply.count <= Self.replyLimit else { return Self.error(-32001, "Reply too large", id: id) }
+            return reply
         default: return Self.error(-32601, "Method not found", id: id)
         }
     }

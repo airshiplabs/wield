@@ -334,7 +334,8 @@ def up(empty_profile=False, *, mcp=None):
 
         fixture_file = directory / "fixture.json"
         if session["headless"]:
-            run("open", "-n", "-g", FIXTURE_APP, "--args", fixture_file, "--headless")
+            options = ["--env", "WIELD_FIXTURE_MCP=1"] if mcp is not None else []
+            run("open", "-n", "-g", FIXTURE_APP, *options, "--args", fixture_file, "--headless")
         else:
             run("open", "-n", FIXTURE_APP, "--args", fixture_file)
         session["pids"]["WieldFixture"] = wait_for("the fixture window", lambda: read_json(fixture_file))["pid"]
