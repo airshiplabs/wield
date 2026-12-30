@@ -19,14 +19,14 @@ public enum MCPPolicy {
     public static func authenticate(_ token: String, in agents: [Agent]) -> Agent? {
         guard let hash = digest(token) else { return nil }
         let found = agents.filter { $0.tokenHash == hash }
-        guard found.count == 1, let agent = found.first, !agent.id.isEmpty,
+        guard found.count == 1, let agent = found.first, !agent.expired, !agent.id.isEmpty,
               agent.id.utf8.count <= 64, agents.count(where: { $0.id == agent.id }) == 1,
               agent.id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) })
         else { return nil }
         return agent
     }
 
-    public struct Agent: Decodable, Sendable, Equatable {
+    public struct Agent: Codable, Sendable, Equatable {
         public let id: String
         public let tokenHash: String
         public var apps = Set<String>()
@@ -34,8 +34,15 @@ public enum MCPPolicy {
         public var maxSteps = 25
         public var wallClockLimit = 600
 
+        public var expiresAt: TimeInterval?
+        public var expired: Bool {
+            guard let expiresAt else { return false }
+            return !expiresAt.isFinite || Date.now.timeIntervalSince1970 >= expiresAt
+        }
+
         enum CodingKeys: String, CodingKey {
             case id, apps
+            case expiresAt = "expires_at"
             case tokenHash = "token_hash", readOnly = "read_only"
             case maxSteps = "max_steps_per_task", wallClockLimit = "wall_clock_limit"
         }
@@ -49,6 +56,7 @@ public enum MCPPolicy {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             id = try fields.decode(String.self, forKey: .id)
             tokenHash = try fields.decode(String.self, forKey: .tokenHash)
+            expiresAt = try fields.decodeIfPresent(TimeInterval.self, forKey: .expiresAt)
             apps = try fields.decodeIfPresent(Set<String>.self, forKey: .apps) ?? apps
             readOnly = try fields.decodeIfPresent(Bool.self, forKey: .readOnly) ?? readOnly
             maxSteps = try fields.decodeIfPresent(Int.self, forKey: .maxSteps) ?? maxSteps
@@ -56,6 +64,7 @@ public enum MCPPolicy {
         }
 
         public func denial(bundle: String, name: String, writing: Bool) -> String? {
+            if expired { return "policy: expired" }
             if SensitiveApps.contains(bundleIdentifier: bundle, name: name) { return "sensitive-app" }
             if writing && readOnly { return "policy: read-only" }
             return apps.contains(bundle) ? nil : "policy: app"
@@ -69,7 +78,9 @@ public enum MCPPolicy {
         private var steps = 0
         public init(start: TimeInterval) { self.start = start }
 
-        public func deadline(_ agent: Agent) -> TimeInterval { start + Double(agent.wallClockLimit) }
+        public func deadline(_ agent: Agent) -> TimeInterval {
+            min(start + Double(agent.wallClockLimit), agent.expiresAt ?? .infinity)
+        }
 
         public func expired(_ agent: Agent, now: TimeInterval) -> Bool {
             now < start || now >= deadline(agent)

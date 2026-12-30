@@ -23,7 +23,6 @@ import re
 import shutil
 import signal
 import statistics
-import subprocess
 import sys
 import threading
 import time
@@ -33,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness
 import sparkle
+from ui_probe import agents_settings, headless_ui
 
 FIXTURE = "WieldFixture"
 WIELD = "Wield"
@@ -41,7 +41,7 @@ GAP = 8
 README_TARGETS_MS = {"hotkey-to-overlay": 50, "click-to-input": 100}
 NOT_COVERED = [
     "Speech input (needs a microphone and a voice).",
-    "The controls inside the Settings window.",
+    "Physical interaction with Settings controls.",
     "Clicking the menu-bar icon and its menu.",
     "Clicking the connection menu in the chat panel; scenarios switch connections through the test hook.",
     "A second display, full-screen apps, and apps other than the fixture.",
@@ -870,7 +870,7 @@ def shipped_build(evidence):
     markers = [
         "WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio",
         "--verify-voice-ui", "--verify-about-window", "verify-grounding", "voice_integration", "verify-guide-overlay",
-        "voice-transcript", "VoiceFixture", "VoiceIntegrationProbe",
+        "voice-transcript", "VoiceFixture", "VoiceIntegrationProbe", "AgentsSettingsProbe",
     ]
     # Swift can encode short literals inline. They are forbidden in the release too,
     # but only the longer command and type names reliably appear in strings output.
@@ -887,32 +887,6 @@ def shipped_build(evidence):
     evidence.check(
         name, "the shipped binary contains no test hooks", hook_strings(binary, excluded) == [], [], hook_strings(binary, excluded),
     )
-
-
-def headless_ui(evidence, name, checks, flag="--verify-voice-ui"):
-    directory = evidence.directory / name
-    directory.mkdir()
-    run = subprocess.run(
-        [harness.WIELD_BINARY, flag, name],
-        env={**os.environ, "WIELD_VERIFY_HEADLESS": "0", "WIELD_VERIFY_DIR": str(directory)},
-        capture_output=True, text=True, timeout=20,
-    )
-    if not evidence.check(name, "the headless UI probe finished", run.returncode == 0, 0, run.returncode):
-        return
-    data = json.loads(run.stdout)
-    for key, label in checks.items():
-        scenario = key if name == "voice_integration" and key.startswith("voice_") else name
-        evidence.check(scenario, label, data.get(key) is True, True, data.get(key))
-    if name == "about":
-        expected = {f"about-{mode}-{state}.png" for mode in ("light", "dark") for state in ("check", "available")}
-        pictures = {file.name for file in directory.glob("*.png") if file.stat().st_size > 0}
-        evidence.check(name, "both update states rendered in light and dark", pictures == expected,
-                       sorted(expected), sorted(pictures))
-    else:
-        evidence.check(name, "fixture transcript absent from logs", "audio-fixture" not in run.stdout + run.stderr,
-                       "absent", "present" if "audio-fixture" in run.stdout + run.stderr else "absent")
-    for picture in sorted(directory.glob("*.png")):
-        shutil.move(picture, evidence.picture_path(picture.stem))
 
 
 def about(evidence):
@@ -1064,6 +1038,7 @@ SCENARIOS = [
     ("voice_integration", None, voice_integration),
     ("voice_overlay", None, voice_overlay),
     ("voice_settings", None, voice_settings),
+    ("agents_settings", None, agents_settings),
     ("launch", "stub", launch),
     ("point_and_ask", "stub", point_and_ask),
     ("whole_window", "stub", whole_window),

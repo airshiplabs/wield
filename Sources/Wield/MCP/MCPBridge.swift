@@ -3,6 +3,12 @@ import os
 import WieldCore
 
 enum MCPBridge {
+    private static let sessions = OSAllocatedUnfairLock(initialState: [Int32: MCPPolicy.Agent]())
+
+    static func connected(_ agent: MCPPolicy.Agent) -> Bool {
+        !agent.expired && sessions.withLock { $0.values.contains(agent) }
+    }
+
     static var directory: URL? {
         let root = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Wield", isDirectory: true)
@@ -72,6 +78,8 @@ extension MCPBridge {
             guard let auth = lines.next(fd, limit: 32), let token = String(data: auth, encoding: .utf8),
                   let agent = authenticate(token, directory: directory) else { return }
             let session = MCPConnection()
+            defer { sessions.withLock { $0[fd] = nil } }
+            var initialized = false
             while let request = lines.next(fd) {
                 guard authenticate(token, directory: directory) == agent else {
                     if let error = MCPProtocol.transportError(request, "Unauthorized") {
@@ -91,6 +99,10 @@ extension MCPBridge {
                 }
                 done.wait()
                 if !sent.withLock({ $0 }) { return }
+                if !initialized, session.initialized.withLock({ $0 }) {
+                    sessions.withLock { $0[fd] = agent }
+                    initialized = true
+                }
             }
         }
     }
@@ -106,6 +118,8 @@ extension MCPBridge {
 @MainActor private final class MCPConnection {
     nonisolated init() {}
     private let rpc = MCPProtocol()
+    nonisolated let initialized = OSAllocatedUnfairLock(initialState: false)
+    private var accepted = false
     private var executor: MCPToolExecutor?
 
     func reply(_ request: Data, agent: MCPPolicy.Agent, reader: ElementReader, directory: URL,
@@ -113,9 +127,19 @@ extension MCPBridge {
         if executor == nil {
             executor = MCPToolExecutor(agent: agent, reader: reader, directory: directory, authorized: authorized)
         }
-        return await rpc.respond(request) { call in
+        let response = await rpc.respond(request) { call in
             guard let executor = self.executor else { return MCPResult("Unavailable", failed: true) }
             return await executor.execute(call)
         }
+        if !accepted, let response,
+           let object = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
+           let result = object["result"] as? [String: Any], result["serverInfo"] != nil {
+            accepted = true
+        } else if accepted, response == nil,
+                  let message = try? JSONSerialization.jsonObject(with: request) as? [String: Any],
+                  message["method"] as? String == "notifications/initialized" {
+            initialized.withLock { $0 = true }
+        }
+        return response
     }
 }
