@@ -18,6 +18,7 @@ import traceback
 import uuid
 
 import harness
+from harness import Failure, read_json, wait_for
 from mcp import APP, ROOT, dropped, error
 from mcp_client import Client, request
 
@@ -36,7 +37,6 @@ def parse(client, text):
         if sys.version_info >= (3, 11):
             import tomllib
             return tomllib.loads(text)["mcp_servers"]["wield"]
-        # macOS system Python predates tomllib.
         match = re.fullmatch(re.escape(SEEDS["codex"][1]) +
                              r'\n\[mcp_servers\.wield\]\ncommand = (.+)\nargs = (.+)\n'
                              r'env = \{ WIELD_MCP_TOKEN_FILE = (.+) \}\n', text)
@@ -84,26 +84,31 @@ class ConfiguredClient(Client):
     def reply(self):
         response = super().reply()
         if any(token in json.dumps(response) for token in self.secrets):
-            raise harness.Failure("Credential in CLI response")
+            raise Failure("Credential in CLI response")
         return response
 
     def __exit__(self, *exc):
         super().__exit__(*exc)
         if self.process.stderr.read():
-            raise harness.Failure("Unexpected CLI stderr")
+            raise Failure("Unexpected CLI stderr")
 
     def closed(self, pending=False):
         if not pending:
             self.send("ping")
-        return self.reply().get("error", {}).get("message") == "Connection closed" and self.process.wait(2) == 0
+        return self.reply()["error"]["message"] == "Connection closed" and self.process.wait(2) == 0
 
 
 def visual(check, client, state, root, send, evidence):
-    window = client.look(max_elements=250)
-    fields = [c for c in window["elements"] if c["isSecure"]]
-    check("F26", "secure field redacted", window["app"] == APP and len(fields) == 1
-          and fields[0]["kind"] == "textField" and not fields[0]["registered"]
-          and not fields[0]["label"] and not fields[0].get("value") and "fixture sample" not in json.dumps(window))
+    def scan():
+        view = client.look(max_elements=250)
+        protected = [c for c in view["elements"] if c["isSecure"]]
+        check("F26", "secure field redacted", view["app"] == APP and "fixture sample" not in json.dumps(view)
+              and all(not (c["registered"] or c["label"] or c.get("value")) for c in protected))
+        if not view["truncated"]:
+            check("F26", "one protected text field", sum(c["kind"] == "textField" for c in protected) == 1)
+            return view
+
+    window = wait_for("complete fixture scan", scan, timeout=3)
     x, y, w, h = window["bounds"]
     field = state["password"]["frame"]
     left, top = field["x"] - x, field["y"] - y
@@ -125,9 +130,9 @@ def visual(check, client, state, root, send, evidence):
         evidence.picture_path(name).write_bytes(png)
         images.append(png)
     check("F26", "badges change the PNG", images[0] != images[1])
-    scan = client.look(ocr="always")
-    words = " ".join(item["text"] for item in scan["ocr"]).lower()
-    check("F26", "canvas OCR excludes password", "forest trail" in words and "fixture sample" not in words)
+    words = " ".join(item["text"] for item in client.look(ocr="always")["ocr"]).lower()
+    check("F26", "canvas OCR excludes password", "forest trail" in words and "fixture sample" not in words
+          and not (root / "fixture.json.secure-read").exists())
 
 
 def pending(client, directory, target):
@@ -136,13 +141,13 @@ def pending(client, directory, target):
     started.unlink(missing_ok=True)
     hold.touch()
     client.send("tools/call", dict(name="click", arguments=target))
-    harness.wait_for("pending click", started.exists, timeout=3)
+    wait_for("pending click", started.exists, timeout=3)
     return hold
 
 
 def writes(check, client, frames, directory):
     def state():
-        return harness.read_json(frames)
+        return read_json(frames)
 
     view = client.look()
 
@@ -180,11 +185,11 @@ def writes(check, client, frames, directory):
     client.look()
     (directory / "allow-once").touch()
     check("F28", "approved menu", not client.tool("menu", path="Tools > Fixture Marker")["isError"]
-          and harness.wait_for("menu", lambda: state()["menuPressed"], timeout=3))
+          and wait_for("menu", lambda: state()["menuPressed"], timeout=3))
     client.look()
     hold = pending(client, directory, dict(label="Show details"))
     os.kill(state()["pid"], signal.SIGUSR1)
-    harness.wait_for("duplicate label", lambda: state()["secure"], timeout=3)
+    wait_for("duplicate label", lambda: state()["secure"], timeout=3)
     (directory / "allow-ordinary").touch()
     hold.unlink()
     check("F28", "target drift aborts click", error(client.reply()["result"], "Target changed during approval")
@@ -199,13 +204,11 @@ def lifecycle(e, stack, session, home, directory, suffix):
     audit = directory / "audit.jsonl"
     send = harness.Wield(session["socket"]).send
     secrets = []
-    clients = {}
-    files = {}
-    tokens = {}
+    clients, files, tokens = {}, {}, {}
 
     def check(feature, label, ok):
         if not e.check(feature, label, ok, True, bool(ok)):
-            raise harness.Failure(label)
+            raise Failure(label)
 
     def passive():
         return all(matches(files[k], original.encode()) for k, (_, original) in SEEDS.items())
@@ -235,7 +238,7 @@ def lifecycle(e, stack, session, home, directory, suffix):
         entry = parse(key, text)
         digest = info["tokenHash"]
         if not re.fullmatch("[0-9a-f]{64}", digest):
-            raise harness.Failure("Invalid token hash")
+            raise Failure("Invalid token hash")
         path = home / ".wield-mcp" / (digest + (".manual" if manual else ".managed"))
         check("F21", key + " command and private token file", launchable(entry, path)
               and path.resolve().parent == home.resolve() / ".wield-mcp" and not path.is_symlink()
@@ -290,7 +293,7 @@ def lifecycle(e, stack, session, home, directory, suffix):
     ax = send("state")["accessibility"]
     client = upgrade(True)
     if ax:
-        visual(check, client, harness.read_json(frames), root, send, e)
+        visual(check, client, read_json(frames), root, send, e)
     else:
         for feature in ("F26", "F28"):
             e.blocked(feature, "fixture", "Accessibility is off for WieldVerify")
@@ -309,7 +312,7 @@ def lifecycle(e, stack, session, home, directory, suffix):
     path.write_bytes(edited)
     disconnect("claude", edited=True)
     check("F24", "preserve user edit", matches(path, edited))
-    state = harness.read_json(frames)
+    state = read_json(frames)
     if hold:
         check("F24", "pending approval cannot mutate", state["details"] and not state["buttonPresses"])
     check("F24", "headless", not state["active"] and not state["timesResignedActive"] and not send("state")["windowsInView"])
@@ -337,7 +340,6 @@ if __name__ == "__main__":
     try:
         run(evidence)
     except Exception as exc:
-        # Never print exception contents from client data.
-        context = " ".join(str(f.lineno) for f in traceback.extract_tb(exc.__traceback__) if f.filename == __file__)
+        context = str([line for _, line in traceback.walk_tb(exc.__traceback__)])
         evidence.check("lifecycle", context, False, "completed", type(exc).__name__)
     sys.exit(evidence.write())
