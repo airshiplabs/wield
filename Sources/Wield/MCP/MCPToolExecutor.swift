@@ -48,8 +48,11 @@ import WieldCore
                   app.bundleIdentifier == "com.airshiplabs.wield.fixture" else { return nil }
             return app
         }
-        #endif
+        guard DesktopRegressionProbe.live else { return nil }
+        return DesktopRegressionProbe.front
+        #else
         return NSWorkspace.shared.frontmostApplication
+        #endif
     }
 
     func denied(_ call: MCPCall, _ reason: String, bundle: String) -> MCPResult {
