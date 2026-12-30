@@ -77,9 +77,12 @@ plist="${app}/Contents/Info.plist"
 rm -rf "$app" "$slices"
 mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources" "$slices"
 
+if [ -n "${WIELD_SWIFT_JOBS:-}" ]; then
+    set -- "$@" -j "$WIELD_SWIFT_JOBS"
+fi
 for arch in $archs; do
-    swift build -j 2 --disable-keychain --force-resolved-versions -c release --package-path "$root" --arch "$arch" "$@"
-    bin_path=$(swift build -j 2 --disable-keychain --force-resolved-versions -c release --package-path "$root" --arch "$arch" "$@" --show-bin-path)
+    swift build --disable-keychain --force-resolved-versions -c release --package-path "$root" --arch "$arch" "$@"
+    bin_path=$(swift build --disable-keychain --force-resolved-versions -c release --package-path "$root" --arch "$arch" "$@" --show-bin-path)
     cp "${bin_path}/Wield" "${slices}/${arch}"
 done
 

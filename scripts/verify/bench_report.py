@@ -58,7 +58,7 @@ def markdown(facts, metrics):
                   "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |"])
     for name, (unit, count, limits) in METRICS.items():
         row = metrics[name]
-        values = " | ".join(str(row[key]) if unit == "B" else f"{row[key]:.6f}" for key in STATS)
+        values = " | ".join(str(row[key]) for key in STATS)
         budget = ", ".join(f"{key} < {limit}" for key, limit in limits.items()) or "—"
         lines.append(f"| {name} | {unit} | {count} | {values} | {budget} |")
     lines.extend(["", "## Method", "",
@@ -70,12 +70,12 @@ def markdown(facts, metrics):
                   "", "UI, socket and memory measurements use headless WieldVerify and WieldFixture. "
                   "Cold launch measures a new process from open to the first state reply, polled every 100 ms. "
                   "RSS uses three readings after 3 s idle and 2 s after the workload. The persistent client "
-                  "requests up to 250 elements. Offline measures a fresh CLI process per request.",
+                  "requests up to 250 elements. Offline discards one warmup and starts a fresh CLI process for each request.",
                   "", "UI timings use Wield’s internal stopwatches across four fixture controls. "
-                  "Click-to-input excludes screen recording and model inference. UI and socket timings "
-                  "discard three warmups, offline discards one. Vision uses fast recognition on a 1440×900 "
+                  "Click-to-input excludes screen recording and model inference. UI, ping and look timings "
+                  "discard three warmups. Vision uses fast recognition on a 1440×900 "
                   "CoreText image with 24 lines, 20 controls and one masked field after two warmups.",
-                  "", "p50 is the median. p95 and p99 use nearest rank. Limits apply before rounding.", ""])
+                  "", "p50 is the median. p95 and p99 use nearest rank. Limits use the reported values.", ""])
     return "\n".join(lines)
 
 

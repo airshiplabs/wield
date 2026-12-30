@@ -10,6 +10,7 @@ import platform
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -30,7 +31,15 @@ def output(*command):
     return harness.run(*command).stdout.strip()
 
 
+def isolate_environment():
+    # Direct invocation must isolate packaging, the verifier and the MCP client too.
+    for key in ("WIELD_TAKE_DESKTOP", "WIELD_TEST_HOOKS", "WIELD_PACKAGE_TEST_DIR", "WIELD_ARCHS",
+                "WIELD_SPARKLE_PUBLIC_KEY", "WIELD_SPARKLE_FEED_URL", "WIELD_MCP_TOKEN", "WIELD_MCP_TOKEN_FILE"):
+        os.environ.pop(key, None)
+
+
 def build():
+    isolate_environment()
     OUT.mkdir(parents=True, exist_ok=True)
     package = OUT / "pkg"
     if OUT.resolve() != OUT or package.is_symlink():
@@ -40,8 +49,10 @@ def build():
     env = dict(os.environ, WIELD_ARCHS="arm64 x86_64", WIELD_SIGN_IDENTITY="-",
                WIELD_PACKAGE_TEST_DIR=str(package))
     subprocess.run(["scripts/bundle.sh"], env=env, check=True)
-    swift = ["swift", "build", "-j", "2", "--disable-keychain", "--force-resolved-versions",
+    swift = ["swift", "build", "--disable-keychain", "--force-resolved-versions",
              "-c", "release", "--product", "WieldBench"]
+    if os.environ.get("WIELD_SWIFT_JOBS"):
+        swift.extend(["-j", os.environ["WIELD_SWIFT_JOBS"]])
     subprocess.run(swift, check=True)
     subprocess.run(["scripts/verify/build.sh"], check=True)
     return Path(output(*swift, "--show-bin-path")) / "WieldBench"
@@ -126,7 +137,9 @@ def timings(session):
         if rows:
             rows[-1].setdefault(name, float(value))
     if len(rows) != 23 or any(len(row) != 3 for row in rows):
-        raise harness.Failure("missing or extra UI stopwatch records")
+        counts = {name: sum(name in row for row in rows)
+                  for name in ("hotkey-to-overlay", "hover-read", "click-to-input")}
+        raise harness.Failure(f"expected 23 complete UI cycles, saw {len(rows)} rows: {counts}")
     return {name: [row[name] for row in rows[3:]] for name in rows[0]}
 
 
@@ -138,6 +151,13 @@ def workload(session, env):
         raise harness.Failure("Accessibility is off for WieldVerify")
     pid = session["pids"]["WieldVerify"]
     samples = {"Cold launch": [session["launchMS"]], "Idle RSS": rss(pid, 3)}
+
+    def check_background():
+        state = run.wield.state()
+        if state["windowsInView"] or not run.in_front(state):
+            raise harness.Failure("MCP fixture left the background")
+
+    check_background()
     with mcp.Client(env) as client:
         client.initialize()
 
@@ -148,6 +168,7 @@ def workload(session, env):
 
         samples["MCP ping"] = measure(lambda: client.rpc("ping"), 3, 20)
         samples["MCP look"] = measure(look, 3, 20)
+    check_background()
     with app.Watch(run) as watch:
         cycles(run)
     if watch.seen or not watch.samples:
@@ -158,11 +179,16 @@ def workload(session, env):
 
 
 def fixture():
+    isolate_environment()
     if not harness.headless():
         raise harness.Failure("benchmarks require headless mode")
     suffix = str(uuid.uuid4())
+    mcp.ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    parent = mcp.ROOT.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o022:
+        raise harness.Failure("expected an owner-controlled Wield directory")
     directory = mcp.ROOT / ("v-" + suffix[:12])
-    directory.mkdir(mode=0o700, parents=True)
+    directory.mkdir(mode=0o700)
     try:
         token = secrets.token_hex(16)
         env = dict(os.environ, WIELD_VERIFY_MCP=suffix, WIELD_MCP_TOKEN=token)
@@ -213,6 +239,7 @@ def main():
         raise harness.Failure("commit the code before recording results")
     runner = build()
     samples = bundle()
+    loads.clear()  # The preflight sample precedes compilation.
     check_load()
     done = threading.Event()
 
@@ -233,7 +260,7 @@ def main():
     facts = {"Chip": output("sysctl", "-n", "machdep.cpu.brand_string"),
              "Memory": f'{int(output("sysctl", "-n", "hw.memsize")) / 2**30:g} GiB',
              "macOS": platform.mac_ver()[0], "Swift": output("swift", "--version").splitlines()[0],
-             "Commit": commit, "Peak one-minute load": f"{max(loads):.4f}"}
+             "Commit": commit, "Peak one-minute load": str(max(loads))}
     metrics = {key: report.summarize(key, samples[key]) for key in report.METRICS}
     errors = report.violations(metrics)
     data = dict(environment=facts, tree=tree, metrics=metrics, samples=samples, failures=errors)
