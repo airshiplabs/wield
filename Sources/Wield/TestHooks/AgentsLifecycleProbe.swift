@@ -90,15 +90,16 @@ import WieldCore
         let width = Double(image.pixelsWide), height = Double(image.pixelsHigh)
         let left = Int(rect[0] * width), right = Int(ceil(rect[2] * width))
         let top = Int(rect[1] * height), bottom = Int(ceil(rect[3] * height))
+        // Read encoded samples. Device RGB conversion maps the fixture's 128 gray to 146.
+        guard image.colorSpace.colorSpaceModel == .rgb, image.bitsPerSample == 8,
+              image.samplesPerPixel == (image.hasAlpha ? 4 : 3), !image.bitmapFormat.contains(.alphaFirst)
+        else { throw ControlError("Expected 8-bit RGB or RGBA") }
+        var pixel = [0, 0, 0, 255]
         var rgba = Data()
         for y in top..<bottom {
             for x in left..<right {
-                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else {
-                    throw ControlError("Unreadable pixel")
-                }
-                for value in [color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent] {
-                    rgba.append(UInt8(clamping: Int((value * 255).rounded())))
-                }
+                image.getPixel(&pixel, atX: x, y: y)
+                for value in pixel { rgba.append(UInt8(value)) }
             }
         }
         return ["rgba": rgba.base64EncodedString(), "width": width, "height": height]

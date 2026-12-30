@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch MCP from Settings-generated client configs."""
+"""Settings and MCP."""
 import base64
 from contextlib import ExitStack
 import hashlib
@@ -95,20 +95,21 @@ class ConfiguredClient(Client):
     def closed(self, pending=False):
         if not pending:
             self.send("ping")
-        return self.reply()["error"]["message"] == "Connection closed" and self.process.wait(2) == 0
+        return self.reply().get("error", {}).get("message") == "Connection closed" and self.process.wait(2) == 0
 
 
 def visual(check, client, state, root, send, evidence):
     def scan():
         view = client.look(max_elements=250)
-        protected = [c for c in view["elements"] if c["isSecure"]]
-        check("F26", "secure field redacted", view["app"] == APP and "fixture sample" not in json.dumps(view)
-              and all(not (c["registered"] or c["label"] or c.get("value")) for c in protected))
-        if not view["truncated"]:
-            check("F26", "one protected text field", sum(c["kind"] == "textField" for c in protected) == 1)
-            return view
+        secure = [c for c in view["elements"] if c["isSecure"]]
+        safe = (view["app"] == APP and "fixture sample" not in json.dumps(view)
+                and all(not (c["registered"] or c["label"] or c.get("value")) for c in secure))
+        if not safe or not view["truncated"]:
+            return view, secure, safe
 
-    window = wait_for("complete fixture scan", scan, timeout=3)
+    window, secure, safe = wait_for("AX scan", scan, timeout=3)
+    check("F26", "secure field redacted", safe)
+    check("F26", "one secure text field", sum(c["kind"] == "textField" for c in secure) == 1)
     x, y, w, h = window["bounds"]
     field = state["password"]["frame"]
     left, top = field["x"] - x, field["y"] - y
@@ -340,6 +341,6 @@ if __name__ == "__main__":
     try:
         run(evidence)
     except Exception as exc:
-        context = str([line for _, line in traceback.walk_tb(exc.__traceback__)])
-        evidence.check("lifecycle", context, False, "completed", type(exc).__name__)
+        lines = [n for _, n in traceback.walk_tb(exc.__traceback__)]
+        evidence.check("lifecycle", str(lines), False, "completed", type(exc).__name__)
     sys.exit(evidence.write())
