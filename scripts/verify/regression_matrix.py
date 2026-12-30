@@ -87,6 +87,7 @@ def features(live):
                        ("F29", PIXELS), ("F29", OCCLUSION), ("F30", GATE)]:
         add(fid, DESKTOP, group, LIVE[group][0])
     if live:
+        add("F02", DESKTOP, SETTINGS, "F02 live dark toolbar shows Agents", "F02 cached dark toolbar shows Agents")
         add("F15", DESKTOP, VOICE, "F15 left half, restore and menu Fixture Marker")
         add("F16", DESKTOP, VOICE, "F16–F17 preview rejects Return, AXPress and posted click then Esc cancels")
         add("F29", DESKTOP, OCCLUSION, "F29 floating window blocks click_point")

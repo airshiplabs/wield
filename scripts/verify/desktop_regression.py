@@ -281,6 +281,12 @@ def run(e):
                 for tab in tabs:
                     rows[tab] = harness.read_json(root / (tab + ".png.json"))
                     shutil.copyfile(root / (tab + ".png"), e.picture_path(tab))
+                if not headless:
+                    for source in ("live", "cache"):
+                        picture = f"Agents-dark-{source}"
+                        shutil.copyfile(root / (picture + ".png"), e.picture_path(picture))
+                    e.check(SETTINGS, "F02 live dark toolbar shows Agents", result["darkLive"], True, result["darkLive"])
+                    e.check(SETTINGS, "F02 cached dark toolbar shows Agents", result["darkCache"], True, result["darkCache"])
                 rendered = {t for t in tabs if result[t] and tabs[t] in [text for text, _ in rows[t]]}
                 check(e, SETTINGS, "F02 General, Voice and Agents render",
                       {"General", "Voice", "Agents"} <= rendered)

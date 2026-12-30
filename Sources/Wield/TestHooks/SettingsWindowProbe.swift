@@ -1,6 +1,7 @@
 #if WIELD_TEST_HOOKS
 import AppKit
 import Vision
+@preconcurrency import ScreenCaptureKit
 
 @MainActor final class SettingsWindowProbe {
     private let controller = SettingsWindowController()
@@ -60,6 +61,49 @@ import Vision
         return results
     }
 
+    private func checkToolbar(_ url: URL, saveRows: Bool) throws -> Bool {
+        guard let content = window.contentView else { return false }
+        let boundary = content.bounds.height / window.frame.height
+        let request = VNRecognizeTextRequest()
+        if !saveRows {
+            request.regionOfInterest = CGRect(x: 0, y: boundary, width: 1, height: 1 - boundary)
+        }
+        try VNImageRequestHandler(url: url).perform([request])
+        // Vision reports boxes relative to the region when we request only the toolbar.
+        let labels = request.results?.compactMap { observation -> String? in
+            guard !saveRows || observation.boundingBox.midY > boundary else { return nil }
+            return observation.topCandidates(1).first?.string
+        } ?? []
+        if saveRows {
+            let rows = request.results?.map { [$0.topCandidates(1).first?.string ?? "", String(Double($0.boundingBox.midY))] }
+            try JSONEncoder().encode(rows).write(to: url.appendingPathExtension("json"))
+        }
+        return labels.contains(state.settingsTab)
+    }
+
+    // Compare the cached toolbar with the actual window on the live test desktop.
+    func captureLiveAgents() async throws -> Bool {
+        guard DesktopRegressionProbe.live, Desktop.allowsLiveInput, CGPreflightScreenCaptureAccess(),
+              state.settingsTab == "Agents", window.isVisible,
+              window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua else { return false }
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        guard let own = content.windows.first(where: {
+            $0.windowID == window.windowNumber && $0.owningApplication?.processID == getpid()
+        }) else { return false }
+        let config = SCStreamConfiguration()
+        config.ignoreShadowsSingleWindow = true
+        if #available(macOS 14.2, *) { config.includeChildWindows = false }
+        config.showsCursor = false
+        config.width = Int(window.frame.width)
+        config.height = Int(window.frame.height)
+        let raw = try await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(desktopIndependentWindow: own), configuration: config)
+        guard let png = NSBitmapImageRep(cgImage: raw).representation(using: .png, properties: [:]) else { return false }
+        let url = root.appendingPathComponent("Agents-dark-live.png")
+        try png.write(to: url)
+        return try checkToolbar(url, saveRows: false)
+    }
+
     func capture(_ name: String, ocr: Bool = false, compact: Bool = false) async throws -> Bool {
         guard let content = window.contentView, let frame = content.superview, let toolbar = window.toolbar else {
             throw ControlError("Incomplete Settings window")
@@ -68,15 +112,14 @@ import Vision
         frame.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         guard let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { throw ControlError(name) }
-        frame.cacheDisplay(in: frame.bounds, to: image)
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            frame.cacheDisplay(in: frame.bounds, to: image)
+        }
         guard let png = image.representation(using: .png, properties: [:]) else { throw ControlError(name) }
         let url = root.appendingPathComponent(name + ".png")
         try png.write(to: url)
-        if ocr {
-            let request = VNRecognizeTextRequest()
-            try VNImageRequestHandler(url: url).perform([request])
-            let rows = request.results?.map { [$0.topCandidates(1).first?.string ?? "", String(Double($0.boundingBox.midY))] }
-            try JSONEncoder().encode(rows).write(to: url.appendingPathExtension("json"))
+        if ocr || compact {
+            guard try checkToolbar(url, saveRows: ocr) else { return false }
         }
         guard let scroll: NSScrollView = DesktopRegressionProbe.find(content, { _ in true }),
               let document = scroll.documentView, let visible = window.screen?.visibleFrame else { return false }

@@ -56,6 +56,15 @@ import WieldCore
             let rendered = try await probe.capture(tab, ocr: true)
             result[tab] = rendered && state.settingsTab == tab
         }
+        if live && Desktop.allowsLiveInput {
+            let original = NSApp.appearance
+            defer { NSApp.appearance = original }
+            probe.window.appearance = nil
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            try probe.select("Agents")
+            result["darkCache"] = try await probe.capture("Agents-dark-cache", ocr: true)
+            result["darkLive"] = try await probe.captureLiveAgents()
+        }
         let count = state.settings.connections.count
         state.add(.customCommand)
         guard state.settings.connections.count == count + 1 else { return result }

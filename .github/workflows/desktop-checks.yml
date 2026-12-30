@@ -2,6 +2,11 @@ name: Desktop checks
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_15:
+        description: Run the suite on macOS 15
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/desktop-checks.yml
@@ -25,7 +30,7 @@ concurrency:
 
 jobs:
   desktop:
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos_15 && 'macos-15' || 'macos-26' }}
     timeout-minutes: 30
     env:
       WIELD_TAKE_DESKTOP: '1'
