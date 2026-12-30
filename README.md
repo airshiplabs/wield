@@ -190,15 +190,15 @@ graph TD
 
 ## Speed
 
-Measured on one Mac running macOS 26, with `OSSignposter` (see `Log.swift`).
+[Benchmark results](bench/results/RESULTS.md) include hover reads, overlay and
+chat input timings, hardware, macOS, Swift version and the measured commit.
+These run headlessly against WieldFixture without screen recording. Time to
+the first word of a reply depends on the connection.
 
-| Step | Median | Target |
-| --- | --- | --- |
-| Shortcut to overlay visible | 12 ms | under 50 ms |
-| Click to input ready | 22 ms | under 100 ms |
-
-Time to the first word of a reply depends on the connection. Hover read time
-has not been measured yet.
+Run `make bench` on a Mac with Accessibility enabled for WieldVerify.
+It prints the report and saves samples to `build/bench/results.json`.
+Use `make bench WRITE_RESULTS=1` from a clean commit to refresh the report.
+Recording requires one-minute load below 15 and all budgets passing.
 
 ## Limits
 

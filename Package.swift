@@ -14,6 +14,7 @@ let package = Package(
             dependencies: ["WieldCore", .product(name: "Sparkle", package: "Sparkle")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
+        .executableTarget(name: "WieldBench", dependencies: ["WieldCore"]),
         .executableTarget(name: "WieldE2E", dependencies: ["WieldCore"]),
         .executableTarget(name: "WieldFixture"),
         .testTarget(name: "WieldCoreTests", dependencies: ["WieldCore"]),

@@ -1,4 +1,4 @@
-.PHONY: app run stop test check install-hooks e2e verify verify-regression verify-voice verify-app verify-site verify-scripts verify-up verify-down
+.PHONY: app run stop test bench check install-hooks e2e verify verify-regression verify-voice verify-app verify-site verify-scripts verify-up verify-down
 
 app:
 	scripts/bundle.sh
@@ -18,7 +18,10 @@ install-hooks:
 test:
 	scripts/check-zizmor.sh
 	scripts/test-zizmor-hook.sh
-	swift test --disable-keychain --force-resolved-versions
+	swift test -j 2 --disable-keychain --force-resolved-versions
+
+bench:
+	scripts/bench.sh $(if $(filter 1,$(WRITE_RESULTS)),--write-results)
 
 e2e:
 	scripts/e2e.sh

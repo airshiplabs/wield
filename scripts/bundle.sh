@@ -78,8 +78,8 @@ rm -rf "$app" "$slices"
 mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources" "$slices"
 
 for arch in $archs; do
-    swift build --disable-keychain --force-resolved-versions -c release --package-path "$root" --arch "$arch" "$@"
-    bin_path=$(swift build --disable-keychain --force-resolved-versions -c release --package-path "$root" --arch "$arch" "$@" --show-bin-path)
+    swift build -j 2 --disable-keychain --force-resolved-versions -c release --package-path "$root" --arch "$arch" "$@"
+    bin_path=$(swift build -j 2 --disable-keychain --force-resolved-versions -c release --package-path "$root" --arch "$arch" "$@" --show-bin-path)
     cp "${bin_path}/Wield" "${slices}/${arch}"
 done
 

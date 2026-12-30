@@ -10,7 +10,7 @@ fixture="${root}/build/verify/WieldFixture.app"
 
 WIELD_TEST_HOOKS=1 "${root}/scripts/bundle.sh"
 
-bin_path=$(swift build --disable-keychain --force-resolved-versions -c release --package-path "$root" \
+bin_path=$(swift build -j 2 --disable-keychain --force-resolved-versions -c release --package-path "$root" \
     --scratch-path "${root}/.build/verify" -Xswiftc -DWIELD_TEST_HOOKS --show-bin-path)
 rm -rf "$fixture"
 mkdir -p "${fixture}/Contents/MacOS"
