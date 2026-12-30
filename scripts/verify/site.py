@@ -366,7 +366,7 @@ def navigation(evidence, chrome, origin):
         evidence.check(name, section + " explains its controls and safeguards", not missing, words, missing or "all present")
     for visible in (True, False):
         chrome.evaluate("document.querySelector('.hero summary').click()")
-        shown = chrome.evaluate("document.querySelector('.hero details p').offsetHeight > 0")
+        shown = chrome.evaluate("document.querySelector('.hero details p').checkVisibility()")
         evidence.check(name, "lease follow-up visibility", shown == visible, visible, shown)
     dangling = chrome.evaluate("""[...document.querySelectorAll('a[href^="#"]')]
       .map(link => link.getAttribute('href'))
