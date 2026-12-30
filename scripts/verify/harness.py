@@ -344,6 +344,7 @@ def up(empty_profile=False, *, mcp=None):
         mode = ["--env", "WIELD_VERIFY_HEADLESS=%d" % session["pids"]["WieldFixture"]] if session["headless"] else []
         if mcp is not None:
             mode.extend(["--env", "WIELD_VERIFY_MCP=" + mcp])
+        launched = time.monotonic()
         run(
             "open", "-n", "-g", SHARED_APP,
             "--env", "WIELD_VERIFY_DIR=%s" % directory, *mode,
@@ -358,6 +359,7 @@ def up(empty_profile=False, *, mcp=None):
                 return None
 
         session["pids"]["WieldVerify"] = wait_for("the hooked Wield", answering)["pid"]
+        session["launchMS"] = (time.monotonic() - launched) * 1000
         save_session(session)
         if not empty_profile:
             wield.write_api_key(STUB_API, STUB_API_KEY)

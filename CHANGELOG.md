@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Connect Claude Code, Codex or Goose in Settings › Agents. Set up Cursor
   and custom clients manually, limit apps and access time, or revoke access.
 
+- Run `make bench` to measure app size, memory, routing, MCP, OCR and
+  point mode on a headless fixture.
 - Use the Voice menu or a Hold-to-Talk or Toggle shortcut to ask about the
   active window. Guide shows where to look. Act previews each change and
   requires a physical click before it runs. Set permissions and spoken

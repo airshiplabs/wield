@@ -6,6 +6,7 @@ MARKERS = [
     "DesktopRegressionProbe", "WIELD_VERIFY_MCP_LIVE",
     "WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio",
     "--verify-voice-ui", "--verify-about-window", "verify-grounding", "voice_integration", "verify-guide-overlay",
+    "--bench-vision", "BenchProbe",
     "voice-transcript", "VoiceFixture", "VoiceIntegrationProbe", "AgentsSettingsProbe",
     '{"jsonrpc":"2.0","id":1,"method":"initialize"',  # The optimizer can omit the probe's type name.
 ]

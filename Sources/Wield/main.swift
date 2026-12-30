@@ -6,6 +6,22 @@ if CommandLine.arguments.dropFirst().contains("--mcp") {
 }
 
 #if WIELD_TEST_HOOKS
+if CommandLine.arguments.contains("--bench-vision") {
+    guard Headless.isOn else { exit(2) }
+    DispatchQueue.global().async {
+        do {
+            let samples = try BenchProbe.run()
+            FileHandle.standardOutput.write(try JSONEncoder().encode(samples))
+            exit(0)
+        } catch {
+            FileHandle.standardError.write(Data("BenchProbe --bench-vision failed: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+    RunLoop.main.run()
+    exit(1)
+}
+
 if Headless.isOn && (CommandLine.arguments.contains("--verify-voice-ui") || CommandLine.arguments.contains("--verify-about-window")) {
     _ = NSApplication.shared
     Task { @MainActor in
