@@ -43,9 +43,10 @@
         <span>Wield</span>
       </a>
       <nav class="nav__links" aria-label="Sections">
-        <a href="#features">Features</a>
-        <a href="#how">How it works</a>
-        <a href="#connections">Your AI</a>
+        <a href="#features">Point &amp; Ask</a>
+        <a href="#voice">Voice Control</a>
+        <a href="#agents">Agents</a>
+        <a href="#privacy">Privacy</a>
         <a href="#speed">Speed</a>
         <a href="#price">Pricing</a>
       </nav>
@@ -59,57 +60,60 @@
       <span class="hero__scrim" aria-hidden="true"></span>
       <div class="wrap hero__body">
         <div class="hero__copy">
-          <h1 id="hero-title">Wield any AI, in any app.</h1>
-          <p class="hero__sub">Point at anything on your Mac and a small chat opens right beside it. It works with the AI you choose, including Claude Code, Codex, Goose, and Ollama.</p>
+          <h1 id="hero-title">Ask about anything on your Mac.</h1>
+          <p class="hero__sub">Point at a sentence, chart or button. Ask your AI a question right beside it.</p>
           <div class="hero__actions">
             <a class="btn btn--primary" href="https://github.com/airshiplabs/wield/releases/latest">Download for macOS</a>
-            <a class="btn btn--plain" href="#build">Build it from source</a>
+            <a class="link" href="#build">Build from source</a>
           </div>
-          <p class="hero__fact">Free and open source. Requires macOS 14 or later.</p>
+          <p class="hero__fact">Free and open source · macOS 14 or later<br>Apple silicon and Intel</p>
+          <p class="hero__fact">Use your existing AI. No 3 GB model download required.</p>
         </div>
 
-        <div class="demo" role="img" aria-label="A lease agreement open in TextEdit with one sentence outlined, and Wield's chat open beside it explaining that sentence.">
-          <div class="demo__window" aria-hidden="true">
+        <div class="demo" role="group" aria-label="Point and Ask example">
+          <div class="demo__window">
             <div class="demo__bar">
               <span class="demo__dots"><i></i><i></i><i></i></span>
               <span class="demo__title">TextEdit: Lease agreement</span>
             </div>
-            <pre class="demo__code demo__code--doc"><b>8. Rent and liability</b>
+            <pre class="demo__code demo__code--doc"><span class="demo__context"><b>8. Rent and liability</b>
 Rent is due on the first day of each month.
 
-<span class="demo__pick"><span class="demo__chip"><b>TextEdit</b> The Tenant shall be jointly…</span>The Tenant shall be jointly and severally
-liable for all rent and damages.<svg class="demo__pointer" viewBox="0 0 22 30" aria-hidden="true"><defs><linearGradient id="pointer-fill-hero" gradientUnits="userSpaceOnUse" x1="3.5" y1="26.8" x2="17.5" y2="2.7"><stop offset="0" stop-color="#FFB838"/><stop offset="0.55" stop-color="#FF6B3D"/><stop offset="1" stop-color="#ED3861"/></linearGradient></defs><path d="M3 3v20l5-4.5 3.5 8 3.3-1.5-3.5-8H18z" fill="url(#pointer-fill-hero)" stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/></svg></span>
-
-<b>9. Deposit</b>
-<span class="dim">The deposit is returned within 30 days
-of the end of the tenancy.</span></pre>
+</span><span class="demo__pick"><span class="demo__chip" aria-hidden="true"><b>TextEdit</b> The Tenant shall be jointly…</span>The Tenant shall be jointly and severally liable for all rent and damages.<svg class="demo__pointer" viewBox="0 0 22 30" aria-hidden="true"><defs><linearGradient id="pointer-fill-hero" gradientUnits="userSpaceOnUse" x1="3.5" y1="26.8" x2="17.5" y2="2.7"><stop offset="0" stop-color="#FFB838"/><stop offset="0.55" stop-color="#FF6B3D"/><stop offset="1" stop-color="#ED3861"/></linearGradient></defs><path d="M3 3v20l5-4.5 3.5 8 3.3-1.5-3.5-8H18z" fill="url(#pointer-fill-hero)" stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/></svg></span></pre>
           </div>
-          <div class="demo__panel" aria-hidden="true">
+          <div class="demo__panel">
             <div class="demo__head">
               <b>TextEdit</b>
-              <span class="demo__snippet">The Tenant shall be jointly and…</span>
+              <span class="demo__snippet" aria-hidden="true">The Tenant shall be jointly and…</span>
               <span class="demo__conn">Claude Code</span>
-              <span class="demo__close">×</span>
             </div>
-            <p class="bubble bubble--user">What does this mean?</p>
-            <p class="bubble bubble--reply">Each tenant can be made to pay the full rent and any damages, not only their own share. If a roommate does not pay, the landlord can ask you for all of it.</p>
-            <div class="demo__input">
-              <span>Ask about this…</span>
-              <i>↑</i>
-            </div>
+            <p class="bubble bubble--user">What if my roommate can’t pay?</p>
+            <p class="bubble bubble--reply">You could owe the full rent, including your roommate’s share.</p>
+            <details>
+              <summary>What about damages?</summary>
+              <p class="bubble bubble--reply">The same rule applies. You could owe the full cost of repairs.</p>
+            </details>
           </div>
         </div>
       </div>
     </section>
 
+    <section class="section section--band" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <h2 id="install-title">Install Wield</h2>
+        <p class="lede">Open the DMG and drag Wield to Applications. Launch Wield, allow Accessibility and choose a connection in Settings.</p>
+      </div>
+    </section>
+
     <section class="section features" id="features" aria-labelledby="features-title">
       <div class="wrap">
-        <h2 id="features-title">What Wield does</h2>
+        <h2 id="features-title">Point &amp; Ask</h2>
+        <p class="lede">Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, click the outlined item and type your question. Press <kbd>Return</kbd> to send or <kbd>Esc</kbd> to close.</p>
         <div class="shots">
           <article class="shot">
             <div class="shot__text">
               <h3>Reads what you point at</h3>
-              <p class="feature__body">Wield shows the AI what you pointed at: the words, a picture of it, and which app and window it is in.</p>
+              <p class="feature__body">Wield sends the text, app and window name to your AI. Allow Screen Recording and relaunch to include pictures.</p>
             </div>
             <div class="demo demo--flat" role="img" aria-label="A recipe open in Safari with one step outlined and a small label naming the app above it.">
               <div class="demo__window" aria-hidden="true">
@@ -169,7 +173,7 @@ Energy used            $48.10
           <article class="shot">
             <div class="shot__text">
               <h3>Works with the AI you pick</h3>
-              <p class="feature__body">Pick Claude Code, Codex, Goose, or Ollama from a ready-made setup, or connect another compatible AI service.</p>
+              <p class="feature__body">Choose Claude Code, Codex, Goose or Ollama. You can also connect an OpenAI-compatible API or a command-line tool.</p>
             </div>
             <div class="demo demo--menu" role="img" aria-label="Wield's chat with its menu open, listing Claude Code, Codex, Goose and Ollama, with Claude Code ticked.">
               <div class="demo__panel" aria-hidden="true">
@@ -197,49 +201,56 @@ Energy used            $48.10
       </div>
     </section>
 
-    <section class="section" id="how" aria-labelledby="how-title">
-      <div class="wrap">
-        <h2 id="how-title">Three steps from shortcut to answer</h2>
-        <ol class="steps">
-          <li class="step">
-            <span class="step__n">1</span>
-            <h3>Press the shortcut</h3>
-            <p>Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>. The element under your pointer gets an outline. Scroll to widen it, or drag a box around an area.</p>
-          </li>
-          <li class="step">
-            <span class="step__n">2</span>
-            <h3>Click the element</h3>
-            <p>A small chat opens beside it, ready for you to type. You do not switch apps or paste anything.</p>
-          </li>
-          <li class="step">
-            <span class="step__n">3</span>
-            <h3>Ask your question</h3>
-            <p>Type it and press <kbd>Return</kbd>. The answer appears right there. Press <kbd>Esc</kbd> to close the chat.</p>
-          </li>
-        </ol>
-        <p class="note">You can change the shortcut in Settings.</p>
+    <section class="section section--band" id="voice" aria-labelledby="voice-title">
+      <div class="wrap split">
+        <div>
+          <p class="version">v0.2.0 preview</p>
+          <h2 id="voice-title">Voice Control</h2>
+          <p class="lede">Set a shortcut in Settings › Voice. Hold it to speak and release to finish.</p>
+        </div>
+        <div class="topics">
+          <div>
+            <h3>Guide</h3>
+            <p>Ask “Where do I change the font?” Guide marks the active window and shows the steps. You make the changes. This read-only mode is the default.</p>
+          </div>
+          <div>
+            <h3>Act with preview</h3>
+            <p>Say “left half” to tile a window or “menu Save” to choose a menu item. Review each step and physically click Approve. Speech and keyboard shortcuts can’t approve a step.</p>
+          </div>
+          <p>Press <kbd>Esc</kbd> to stop. Dictation also stops when your Mac locks or sleeps.</p>
+        </div>
       </div>
     </section>
 
-    <section class="section section--band" id="connections" aria-labelledby="connections-title">
-      <div class="wrap">
-        <h2 id="connections-title">Use the AI you already have</h2>
-        <p class="lede">You choose where your question goes in Settings, and you can switch from the chat at any time.</p>
-        <div class="pair">
-          <article class="card">
-            <h3>Claude Code, Codex, Goose, or Ollama</h3>
-            <p>If you already use one of these, pick it in Settings. Ollama runs AI on your own Mac, so your question stays on your computer.</p>
-          </article>
-          <article class="card">
-            <h3>Any other AI service or tool</h3>
-            <p>Add any OpenAI-compatible API with its address and key, or any command-line tool that takes a question and prints an answer.</p>
-          </article>
+    <section class="section" id="agents" aria-labelledby="agents-title">
+      <div class="wrap split">
+        <div>
+          <p class="version">v0.2.0 preview</p>
+          <h2 id="agents-title">MCP for coding agents</h2>
+          <p class="lede">Connect Claude Code, Codex, Goose or Cursor in Settings › Agents. Wield runs a local server with <code>Wield --mcp</code>.</p>
         </div>
+        <div class="topics">
+          <div>
+            <h3>Choose which apps each agent can read</h3>
+            <p>Access starts read-only. An agent can inspect closed menus and use Set-of-Marks screenshots, where numbered labels identify controls.</p>
+          </div>
+          <div>
+            <h3>Review changes</h3>
+            <p>With write access, an agent can request a batch of actions. Risky steps still require your physical click.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--band" id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap">
+        <h2 id="privacy-title">Security and privacy</h2>
         <ul class="facts">
-          <li><h3>One destination</h3><p>Your question goes only to the AI you picked.</p></li>
-          <li><h3>Keys in the Keychain</h3><p>The key for your AI service is stored in the macOS Keychain, the same place your Mac keeps passwords.</p></li>
-          <li><h3>No saved history</h3><p>Wield keeps no chat history after you close the chat.</p></li>
+          <li><h3>What your AI receives</h3><p>Each question includes the chat so far. Speech recognition runs on your Mac. Voice requests to a model send the transcript and window context, which can include a screenshot.</p></li>
+          <li><h3>What Wield protects</h3><p>Voice and agent tools refuse sensitive apps and mask detected password fields. Check the window for other private information before sharing it.</p></li>
+          <li><h3>Keys and chat history</h3><p>Wield stores API keys in Keychain and keeps no chat history after you close the panel. Your AI provider may keep its own records.</p></li>
         </ul>
+        <p class="note">Wield is open source under the MIT license. Sparkle 2.11.0 verifies signed updates.</p>
       </div>
     </section>
 
@@ -249,29 +260,31 @@ Energy used            $48.10
         <div class="proof">
           <div class="stat">
             <p class="stat__n">12 ms</p>
-            <p class="stat__what">From pressing the shortcut to seeing the outline.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
+            <p class="stat__what">From pressing the shortcut to seeing the outline.</p>
           </div>
           <div class="stat">
             <p class="stat__n">22 ms</p>
-            <p class="stat__what">From your click to a chat you can type in.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
+            <p class="stat__what">From your click to a chat you can type in.</p>
           </div>
         </div>
-        <p class="note">Wield uses Sparkle for signed updates. WieldCore has no third-party dependencies.<sup><a href="#source-2" aria-label="Source 2">2</a></sup></p>
-        <ol class="sources">
-          <li id="source-1">Typical (median) times. How soon the answer starts depends on the AI you use. <a class="link" href="https://github.com/airshiplabs/wield#speed">Read the speed table in the README</a></li>
-          <li id="source-2"><a class="link" href="https://github.com/airshiplabs/wield/blob/main/Package.swift">Read Package.swift</a></li>
-        </ol>
+        <p class="note">Median times on one Mac running macOS 26. Reply speed depends on your AI.</p>
+        <p class="note">Wield matches window and menu commands locally. In tests, the rule router took less than 1 ms at the 99th percentile. This excludes speech recognition and execution.</p>
+        <p class="note">WieldCore has no third-party dependencies.</p>
+        <div class="sources">
+          <a class="link" href="https://github.com/airshiplabs/wield#speed">Speed measurements</a>
+          <a class="link" href="https://github.com/airshiplabs/wield/blob/main/Package.swift">Package.swift</a>
+        </div>
       </div>
     </section>
 
     <section class="section section--band" id="price" aria-labelledby="price-title">
       <div class="wrap">
-        <h2 id="price-title">Free, with Pro coming soon</h2>
+        <h2 id="price-title">Pricing</h2>
         <div class="plans">
           <article class="plan">
             <h3>Free</h3>
             <p class="plan__n">$0</p>
-            <p class="plan__what">Use Wield with an AI you already have.</p>
+            <p class="plan__what">Use your existing AI. Your provider may charge for usage.</p>
             <ul class="plan__list">
               <li>Ready-made setups for Claude Code, Codex, Goose, and Ollama</li>
               <li>Or bring your own AI service</li>
@@ -292,7 +305,7 @@ Energy used            $48.10
         <div class="build" id="build">
           <div>
             <h3>Build it from source</h3>
-            <p class="note">You need Apple's free Xcode command line tools.</p>
+            <p class="note">Install the Xcode command line tools. See the README for signing instructions.</p>
           </div>
           <pre class="shell"><code>git clone https://github.com/airshiplabs/wield.git
 cd wield

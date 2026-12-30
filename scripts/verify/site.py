@@ -30,10 +30,12 @@ import harness
 
 SITE = harness.ROOT / "site"
 CHROME = os.environ.get("WIELD_CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-HEADLINE = "Wield any AI, in any app."
+HEADLINE = "Ask about anything on your Mac."
 BACKGROUND = {"light": "rgb(251, 247, 241)", "dark": "rgb(21, 18, 16)"}
 VIEWPORTS = {
     "desktop": {"width": 1280, "height": 800, "mobile": False},
+    "wide": {"width": 1440, "height": 900, "mobile": False},
+    "tablet": {"width": 768, "height": 1024, "mobile": True},
     "phone": {"width": 390, "height": 844, "mobile": True},
     "small-phone": {"width": 320, "height": 740, "mobile": True},
 }
@@ -341,12 +343,21 @@ def render(evidence, chrome, origin, device, scheme):
         name, "the menu panel fits inside its example", min(menu.values()) >= 0,
         "nonnegative left and right margins", menu,
     )
-    markers = chrome.evaluate("""[...document.querySelectorAll('#speed sup a')].map(link =>
-      link.getBoundingClientRect().left - link.closest('p').getBoundingClientRect().left)""")
-    evidence.check(
-        name, "Speed source numbers stay on the line with their text", len(markers) == 3 and min(markers) > 0,
-        "all three markers past the start of their lines", markers,
-    )
+    sources = chrome.evaluate("""[...document.querySelectorAll('#speed a')]
+        .map(link => link.href)""")
+    expected_sources = ["https://github.com/airshiplabs/wield#speed",
+                        "https://github.com/airshiplabs/wield/blob/main/Package.swift"]
+    evidence.check(name, "Speed links directly to measurements and dependencies",
+                   sources == expected_sources, expected_sources, sources)
+    small = chrome.evaluate("""[...document.querySelectorAll('a, button, summary')]
+      .filter(el => el.getClientRects().length && (el.offsetHeight < 44 || el.offsetWidth < 44))
+      .map(el => el.innerText)""")
+    evidence.check(name, "visible controls measure at least 44 by 44", not small, "none undersized", small)
+    hero = chrome.evaluate("""['.hero .btn--primary', '.hero .demo__pick', '.hero .bubble--reply']
+      .map(selector => document.querySelector(selector).getBoundingClientRect())
+      .map(box => box.height > 0 && box.top >= 0 && box.bottom <= innerHeight)""")
+    evidence.check(name, "download, lease and answer fit on the first screen",
+                   all(hero), [True] * 3, hero)
     ink = chrome.evaluate(CANVAS_INK)
     evidence.check(
         name, "the hero drawing has lines in it", ink["inked"] > 0 and ink["lines"] > 0,
@@ -373,6 +384,24 @@ def navigation(evidence, chrome, origin):
     times = chrome.evaluate("""[...document.querySelectorAll('#speed .stat')]
       .map(stat => stat.querySelector('.stat__n').innerText.trim())""")
     evidence.check(name, "Speed shows the two measured times", times == ["12 ms", "22 ms"], ["12 ms", "22 ms"], times)
+    for section, words in {
+        "voice": ["Guide", "Act with preview", "Esc"],
+        "agents": ["Wield --mcp", "read-only", "Cursor"],
+        "privacy": ["Keychain", "Sparkle", "MIT"],
+    }.items():
+        copy = chrome.evaluate("document.getElementById('%s')?.innerText || ''" % section)
+        missing = [word for word in words if word not in copy]
+        evidence.check(name, section + " explains its controls and safeguards", not missing, words, missing or "all present")
+    follow_up = chrome.evaluate("""(() => {
+      const details = document.querySelector('.hero details');
+      if (!details || details.open) return false;
+      const summary = details.querySelector('summary');
+      summary.click();
+      const visible = details.querySelector('p').offsetHeight > 0;
+      summary.click();
+      return visible && !details.open;
+    })()""")
+    evidence.check(name, "the lease follow-up opens and closes", follow_up, True, follow_up)
     dangling = chrome.evaluate("""[...document.querySelectorAll('a[href^="#"]')]
       .map(link => link.getAttribute('href'))
       .filter(href => !document.getElementById(href.slice(1)))""")
@@ -416,6 +445,10 @@ def motion(evidence, chrome, origin):
         name, "the hero drawing moves", first["sum"] != second["sum"],
         "two frames 0.5 s apart differ", "checksums %d and %d" % (first["sum"], second["sum"]),
     )
+    chrome.evaluate("window.scrollTo({top: document.body.scrollHeight, behavior: 'instant'})")
+    chrome.listen(0.5)
+    running = chrome.evaluate("window.wieldHero.running")
+    evidence.check(name, "offscreen canvas stops", running is False, False, running)
     chrome.open(origin + "/", VIEWPORTS["desktop"], "light", "reduce")
     finished = "document.querySelector('.hero__canvas').dataset.drawn === 'still'"
     deadline = time.monotonic() + 15
