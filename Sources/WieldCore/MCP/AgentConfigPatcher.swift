@@ -25,13 +25,15 @@ public enum AgentClient: String, CaseIterable, Sendable {
 
     public var automatic: Bool { self != .cursor && self != .custom }
 
-    public func installed(home: URL) -> Bool {
+    public func installed(home: URL, systemRoot: URL = URL(fileURLWithPath: "/")) -> Bool {
         guard let config else { return false }
         let files = FileManager.default
         if files.fileExists(atPath: home.appendingPathComponent(config).path) { return true }
-        let folders = ["/opt/homebrew/bin", "/usr/local/bin", home.appendingPathComponent(".local/bin").path]
+        let folders = [systemRoot.appendingPathComponent("opt/homebrew/bin").path,
+                       systemRoot.appendingPathComponent("usr/local/bin").path,
+                       home.appendingPathComponent(".local/bin").path]
         return folders.contains { files.isExecutableFile(atPath: $0 + "/" + rawValue) } ||
-            files.fileExists(atPath: "/Applications/\(title).app")
+            files.fileExists(atPath: systemRoot.appendingPathComponent("Applications/\(title).app").path)
     }
 }
 
@@ -114,7 +116,7 @@ public struct AgentConfigPatcher: Sendable {
             let wrapper = "\"mcpServers\":{\(entry)}"
             fragments = [wrapper + ",", wrapper, " " + entry + ",", " " + entry]
         case .codex: fragments = ["\n" + entry + "\n"]
-        case .goose: fragments = ["extensions:\n" + entry + "\n", entry + "\n"]
+        case .goose: fragments = [AgentTextConfig.newExtensions + entry + "\n", entry + "\n", "\n" + entry]
         default: throw Failure.unsupported
         }
         for fragment in fragments {
@@ -178,13 +180,21 @@ public struct AgentConfigPatcher: Sendable {
     }
 
     /// Call only after revoking the token. Manual registrations belong to the user.
-    public func remove(_ client: AgentClient, hash: String) throws {
-        let (file, manual) = try verified(hash)
-        guard unlink(file.path) == 0 else { throw Failure.credential }
-        if manual { return }
-        let url = try config(client, create: false)
-        guard let current = try AgentFile.read(url, privateOnly: false) else { return }
-        let result = try removing(entry(client, file: file), from: text(current, client: client), client: client)
-        try AgentFile.write(Data(result.utf8), to: url, replacing: current, privateOnly: false)
+    public enum Cleanup { case automatic, manual }
+
+    @discardableResult public func remove(_ client: AgentClient, hash: String) throws -> Cleanup {
+        let managed = try credential(hash, manual: false)
+        let found = try? verified(hash)
+        let removed = found.map { unlink($0.file.path) == 0 } ?? false
+        if found?.manual != true, client.automatic {
+            let url = try config(client, create: false)
+            if let current = try AgentFile.read(url, privateOnly: false) {
+                let fragment = try entry(client, file: managed)
+                let result = try removing(fragment, from: text(current, client: client), client: client)
+                try AgentFile.write(Data(result.utf8), to: url, replacing: current, privateOnly: false)
+            }
+        }
+        guard removed, let found else { throw Failure.credential }
+        return found.manual ? .manual : .automatic
     }
 }

@@ -46,6 +46,8 @@ import WieldCore
             && !NSApp.isActive && !panel.isKeyWindow && Headless.windowsInView.isEmpty
         results["passive"] = try unchanged() && !files.fileExists(atPath: model.store.directory.path)
             && !files.fileExists(atPath: home.appendingPathComponent(".wield-mcp").path)
+        model.setApps([("example", "Notes"), ("com.apple.Terminal", "Shell"), ("other", "Mail")])
+        results["apps"] = model.applicationIDs == ["example"]
         model.connect(.codex, draft: MCPPolicy.Agent(id: "codex", tokenHash: ""), manual: false)
         guard let agent = model.agents.first else { return results }
         let tokenURL = home.appendingPathComponent(".wield-mcp/" + agent.tokenHash + ".managed")
@@ -55,9 +57,21 @@ import WieldCore
         try await render("agents-registered")
         model.expandedID = agent.id
         try await render("agents-permissions")
-        model.disconnect(.codex, agent: agent)
+        let other = AgentsModel(directory: model.store.directory, home: home, executable: URL(fileURLWithPath: "/bin/false"))
+        other.discover()
+        results["timeout"] = model.status(agent, now: .now.addingTimeInterval(61)) == "Needs attention"
+            && other.status(agent, now: .now) == "Needs attention"
+        results["close"] = try await AgentHandshakeProbe.check(model: model, agent: agent, token: token, end: .peer)
+        results["update"] = try await AgentHandshakeProbe.check(model: model, agent: agent, token: token, end: .update)
+        guard let changed = model.agents.first else { return results }
+        results["disconnect"] = try await AgentHandshakeProbe.check(model: model, agent: changed, token: token, end: .revoke)
+        results["cleanup"] = model.notice == "Access revoked."
         results["revoke"] = try MCPPolicy.authenticate(token, in: model.store.list()) == nil
             && unchanged() && !files.fileExists(atPath: tokenURL.path)
+        let short = try model.store.issue(id: "short", expiresAt: Date.now.timeIntervalSince1970 + 2)
+        results["expiry"] = try await AgentHandshakeProbe.check(model: model, agent: short.agent, token: short.token, end: .expiry)
+        try Data((agent.tokenHash + "\n" + short.agent.tokenHash).utf8).write(to: directory.appendingPathComponent("fixture.hash"))
+        try model.store.revoke(short.agent)
         return results
     }
 }

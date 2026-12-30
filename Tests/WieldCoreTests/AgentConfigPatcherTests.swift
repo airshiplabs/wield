@@ -36,6 +36,10 @@ struct AgentConfigPatcherTests {
         GOOSE_PROVIDER: local
         """),
         (.goose, "GOOSE_PROVIDER: local\n"),
+        (.goose, "extensions:"),
+        (.goose, "extensions:\n"),
+        (.goose, "extensions:\nGOOSE_PROVIDER: local\n"),
+        (.goose, "GOOSE_PROVIDER: local\nextensions:"),
     ])
     func roundTrip(client: AgentClient, original: String) throws {
         defer { try? FileManager.default.removeItem(at: home) }
@@ -103,6 +107,33 @@ struct AgentConfigPatcherTests {
         let hash = try #require(MCPPolicy.digest(token))
         #expect(throws: Error.self) { try patcher.remove(client, hash: hash) }
         #expect(try Data(contentsOf: url) == Data(edited.utf8))
+    }
+
+    @Test(arguments: [AgentClient.claude, .codex, .goose])
+    func cleanupSurvivesMissingOrUnreadableCredential(client: AgentClient) throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let original = client == .claude ? "{}" : "# existing\n"
+        let url = try fixture(client, original)
+        for missing in [true, false] {
+            let token = MCPPolicy.newToken()
+            let hash = try #require(MCPPolicy.digest(token))
+            try patcher.install(client, token: token, manual: false)
+            let file = home.appendingPathComponent(".wield-mcp/" + hash + ".managed")
+            if missing { try FileManager.default.removeItem(at: file) }
+            else { #expect(chmod(file.path, 0o400) == 0) }
+            #expect(throws: AgentConfigPatcher.Failure.credential) { try patcher.remove(client, hash: hash) }
+            #expect(try Data(contentsOf: url) == Data(original.utf8))
+        }
+    }
+
+    @Test func detectionIsReadOnly() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        for client in AgentClient.allCases {
+            #expect(!client.installed(home: home, systemRoot: home))
+        }
+        #expect(!FileManager.default.fileExists(atPath: home.path))
+        _ = try fixture(.codex, "# keep\n")
+        #expect(AgentClient.codex.installed(home: home, systemRoot: home))
     }
 
     @Test func refusesSymlink() throws {

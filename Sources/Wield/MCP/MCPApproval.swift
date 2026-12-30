@@ -18,7 +18,7 @@ import WieldCore
                                 styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
 
     func ask(agent: String, app: String, action: String, session: Bool) async -> Bool {
-        guard Desktop.allowsLiveInput else { return false }
+        guard Desktop.allowsLiveInput, !Task.isCancelled else { return false }
         panel.title = "Wield • \(agent)"
         panel.level = .floating
         let scope = session ? "Allow ordinary steps in this window for up to 10 steps or 5 minutes?" : "Allow this step once?"
@@ -37,9 +37,14 @@ import WieldCore
             self.finish(false)
         }
         defer { timeout.cancel(); panel.orderOut(nil) }
-        return await withCheckedContinuation {
-            pending = $0
-            Desktop.show(panel)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation {
+                pending = $0
+                if Task.isCancelled { finish(false) }
+                else { Desktop.show(panel) }
+            }
+        } onCancel: {
+            Task { @MainActor in self.finish(false) }
         }
     }
 

@@ -33,6 +33,7 @@ struct AgentsSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear { model.discover() }
+        .task { await model.findApps() }
         .onChange(of: model.agents) {
             if model.agents.contains(where: { $0.id == name }) { name = "" }
         }
@@ -62,32 +63,46 @@ private struct AgentRow: View {
         Binding(get: { model.expandedID == draft.id }, set: { model.expandedID = $0 ? draft.id : nil })
     }
     @State private var duration = -1
-    @State private var checkingSince = Date.now
 
     private var canInstall: Bool { model.installed.contains(client) && client.automatic }
 
     var body: some View {
         DisclosureGroup(isExpanded: expanded) {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                if original?.expired == true {
-                    Text("Expired. Disconnect and set up again to restore access.")
-                } else {
-                    controls
+            TimelineView(.explicit([Date.now] + (original?.expiresAt.map { [Date(timeIntervalSince1970: $0)] } ?? []))) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    if original?.expired == true {
+                        Text("Expired. Disconnect and set up again to restore access.")
+                    } else {
+                        controls
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(client == .custom ? draft.id : client.title).fontWeight(.medium)
                     let scope = original ?? draft
-                    let count = scope.apps.count
-                    Text("\(scope.readOnly ? "Read-only" : "Write access") · \(count) \(count == 1 ? "app" : "apps") allowed")
-                        .font(.caption).foregroundStyle(.secondary)
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        let count = scope.apps.count
+                        Text(scope.expired ? "Expired · No access" :
+                            "\(scope.readOnly ? "Read-only" : "Write access") · \(count) \(count == 1 ? "app" : "apps") allowed")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 if let original {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        Text(status(original)).font(.caption)
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let status = model.status(original, now: context.date)
+                        HStack {
+                            VStack(alignment: .trailing) {
+                                Text(status)
+                                if status == "Needs attention", !original.expired { Text("Check connection") }
+                            }.font(.caption)
+                            if status == "Needs attention", !original.expired {
+                                Button("Retry") { model.retry(original) }
+                            }
+                        }
                     }
                     Button("Disconnect", role: .destructive) { model.disconnect(client, agent: original) }
                 } else if canInstall {
@@ -98,18 +113,10 @@ private struct AgentRow: View {
                 }
             }
         }
-        .onChange(of: expanded.wrappedValue, initial: true) { if expanded.wrappedValue { model.findApps() } }
         .onChange(of: original) {
             if let original { draft = original }
             duration = -1
-            checkingSince = .now
         }
-    }
-
-    private func status(_ agent: MCPPolicy.Agent) -> String {
-        if agent.expired { return "Needs attention" }
-        if MCPBridge.connected(agent) { return "Connected" }
-        return Date.now.timeIntervalSince(checkingSince) < 60 ? "Restart required" : "Needs attention"
     }
 
     @ViewBuilder private var controls: some View {
@@ -120,8 +127,7 @@ private struct AgentRow: View {
         Text("Sensitive steps require a physical click each time. One click can approve up to 10 ordinary steps in the same window for 5 minutes.")
             .font(.caption).foregroundStyle(.secondary)
         Menu("Allow app…") {
-            ForEach(model.applications.keys.sorted { model.applications[$0, default: ""] < model.applications[$1, default: ""] },
-                    id: \.self) { id in
+            ForEach(model.applicationIDs, id: \.self) { id in
                 Button(model.applications[id] ?? id) { draft.apps.insert(id) }.disabled(draft.apps.contains(id))
             }
         }
@@ -147,9 +153,6 @@ private struct AgentRow: View {
                 Button("Save access") { model.update(original, to: policy) }
                     .disabled(original == draft && duration < 0)
                 Button("Copy config snippet") { model.copy(client, agent: original) }
-                if status(original) == "Needs attention" {
-                    Button("Retry") { model.discover(); checkingSince = .now }
-                }
             }
         } else {
             Text("Install your client, create the agent, then copy the snippet into \(client.config.map { "~/" + $0 } ?? "its MCP settings").")

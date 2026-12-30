@@ -9,6 +9,8 @@ import WieldCore
     var agents: [Agent] = []
     var installed: Set<AgentClient> = []
     var applications: [String: String] = [:]
+    var applicationIDs: [String] = []
+    private var restartUntil: [String: Date] = [:]
     var expandedID: String?
     var notice: String?
     var loaded = false
@@ -39,26 +41,49 @@ import WieldCore
         }
     }
 
-    func findApps() {
+    func findApps() async {
         guard Desktop.allowsLiveInput else { return }
-        var choices: [String: String] = [:]
-        func add(_ id: String?, _ name: String?) {
-            guard let id, let name, id != Bundle.main.bundleIdentifier,
-                  !SensitiveApps.contains(bundleIdentifier: id, name: name) else { return }
-            choices[id] = name
-        }
-        let files = FileManager.default
-        let folders = files.urls(for: .applicationDirectory, in: [.systemDomainMask, .localDomainMask, .userDomainMask])
-        for folder in folders {
-            let urls = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-            for url in urls ?? [] where url.pathExtension == "app" {
-                add(Bundle(url: url)?.bundleIdentifier, url.deletingPathExtension().lastPathComponent)
+        let installed = await Task.detached(priority: .utility) {
+            var apps: [(String?, String?)] = []
+            let files = FileManager.default
+            let folders = files.urls(for: .applicationDirectory, in: [.systemDomainMask, .localDomainMask, .userDomainMask])
+            for folder in folders {
+                let urls = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+                for url in urls ?? [] where url.pathExtension == "app" {
+                    apps.append((Bundle(url: url)?.bundleIdentifier, url.deletingPathExtension().lastPathComponent))
+                }
             }
+            return apps
+        }.value
+        guard !Task.isCancelled else { return }
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        setApps(installed + running.map { ($0.bundleIdentifier, $0.localizedName) })
+    }
+
+    func setApps(_ candidates: [(String?, String?)]) {
+        var choices: [String: String] = [:]
+        var blocked = Set<String>()
+        for (id, name) in candidates {
+            guard let id, let name, id != Bundle.main.bundleIdentifier else { continue }
+            if SensitiveApps.contains(bundleIdentifier: id, name: name) { blocked.insert(id) }
+            else { choices[id] = name }
         }
-        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
-            add(app.bundleIdentifier, app.localizedName)
-        }
+        for id in blocked { choices[id] = nil }
         applications = choices
+        applicationIDs = choices.keys.sorted { choices[$0, default: ""] < choices[$1, default: ""] }
+    }
+
+    func status(_ agent: Agent, now: Date) -> String {
+        if agent.expired { return "Needs attention" }
+        if MCPBridge.connected(agent) { return "Connected" }
+        if let deadline = restartUntil[agent.tokenHash], now < deadline { return "Restart required" }
+        return "Needs attention"
+    }
+
+    func retry(_ agent: Agent) {
+        discover()
+        guard loaded, agents.contains(agent) else { return }
+        notice = MCPBridge.connected(agent) ? "Connected." : "Check connection. Restart your client and retry."
     }
 
     func connect(_ client: AgentClient, draft: Agent, manual: Bool) {
@@ -69,11 +94,13 @@ import WieldCore
             agents.append(agent)
             do {
                 try patcher.install(client, token: token, manual: manual)
+                restartUntil[agent.tokenHash] = .now.addingTimeInterval(60)
                 if manual { expandedID = agent.id }
                 notice = manual ? "Copy the snippet into your client’s MCP settings, then restart it." :
                     "Restart \(client.title) to connect."
             } catch {
                 try store.revoke(agent)
+                MCPBridge.disconnect(tokenHash: agent.tokenHash)
                 agents.removeAll { $0 == agent }
                 expandedID = agent.id
                 notice = manual ? "Can’t save the private token file." :
@@ -88,6 +115,8 @@ import WieldCore
     func update(_ original: Agent, to new: Agent) {
         do {
             try store.update(original, to: new)
+            MCPBridge.disconnect(tokenHash: original.tokenHash)
+            restartUntil[new.tokenHash] = .now.addingTimeInterval(60)
             notice = "Access updated. Restart the client."
         } catch { notice = "Couldn’t change access. Check the agent and try again." }
         discover()
@@ -101,10 +130,12 @@ import WieldCore
             discover()
             return
         }
+        MCPBridge.disconnect(tokenHash: agent.tokenHash)
+        restartUntil[agent.tokenHash] = nil
         agents.removeAll { $0 == agent }
         do {
-            try patcher.remove(client, hash: agent.tokenHash)
-            notice = "Access revoked. Remove any manual entry from your client."
+            let cleanup = try patcher.remove(client, hash: agent.tokenHash)
+            notice = cleanup == .manual ? "Access revoked. Remove your manual entry from the client." : "Access revoked."
         } catch {
             notice = "Access revoked. Cleanup incomplete. Check the client config and token file."
         }

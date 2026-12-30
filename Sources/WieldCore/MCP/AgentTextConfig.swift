@@ -70,6 +70,8 @@ enum AgentTextConfig {
         return text + "\n" + entry + "\n"
     }
 
+    static let newExtensions = "extensions:\n  # Added by Wield\n"
+
     static func goose(_ text: String, entry: String) throws -> String {
         var path: [String] = []
         var seen = Set<[String]>()
@@ -99,7 +101,7 @@ enum AgentTextConfig {
                       value.allSatisfy({ $0.isLetter || $0.isNumber || " ._/-".contains($0) }) else { throw unsupported }
             }
         }
-        guard let extensions else { return "extensions:\n" + entry + "\n" + text }
+        guard let extensions else { return newExtensions + entry + "\n" + text }
         rows.insert(entry, at: extensions + 1)
         return rows.joined(separator: "\n")
     }
