@@ -13,7 +13,8 @@ import WieldCore
             guard model == nil, let executable = Bundle.main.executableURL,
                   let folder = command["home"] as? String, folder.hasPrefix("clients-"), !folder.contains("/"),
                   root.lastPathComponent.hasPrefix("wield-verify."),
-                  root.deletingLastPathComponent().resolvingSymlinksInPath().path == "/private/tmp"
+                  root.deletingLastPathComponent().path == "/tmp",
+                  root.resolvingSymlinksInPath().path == root.path
             else { throw ControlError("Expected temporary client home") }
             let home = root.appendingPathComponent(folder, isDirectory: true)
             guard home.resolvingSymlinksInPath() == root.resolvingSymlinksInPath().appendingPathComponent(folder, isDirectory: true)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive Settings registrations through the actual clients' stdio commands."""
+"""Launch MCP from Settings-generated client configs."""
 import base64
 from contextlib import ExitStack
 import hashlib
@@ -41,7 +41,6 @@ def parse(client, text):
                              r'\n\[mcp_servers\.wield\]\ncommand = (.+)\nargs = (.+)\n'
                              r'env = \{ WIELD_MCP_TOKEN_FILE = (.+) \}\n', text)
     elif client == "goose":
-        # Match only the generated YAML block inside this fixture's extensions.
         match = re.fullmatch(
             r'# keep\nextensions:\n  wield:\n    enabled: true\n    type: stdio\n    name: wield\n'
             r'    cmd: (.+)\n    args: (.+)\n    envs:\n      WIELD_MCP_TOKEN_FILE: (.+)\n'
@@ -129,9 +128,6 @@ def visual(check, client, state, root, send, evidence):
     scan = client.look(ocr="always")
     words = " ".join(item["text"] for item in scan["ocr"]).lower()
     check("F26", "canvas OCR excludes password", "forest trail" in words and "fixture sample" not in words)
-    for tool, args in [("click", dict(id=1)), ("type", dict(text="test")), ("click_point", dict(x=0, y=0)),
-                       ("menu", dict(query="marker"))]:
-        check("F27", tool + " denied", read_only(client.tool(tool, **args)))
 
 
 def pending(client, directory, target):
@@ -291,8 +287,18 @@ def lifecycle(e, stack, session, home, directory, suffix):
 
     for key in ("custom", "cursor", "claude", "codex", "goose"):
         connect(key)
-    visual(check, upgrade(True), harness.read_json(frames), root, send, e)
-    hold = writes(check, upgrade(False), frames, directory)
+    ax = send("state")["accessibility"]
+    client = upgrade(True)
+    if ax:
+        visual(check, client, harness.read_json(frames), root, send, e)
+    else:
+        for feature in ("F26", "F28"):
+            e.blocked(feature, "fixture", "Accessibility is off for WieldVerify")
+    for tool, args in [("click", dict(id=1)), ("type", dict(text="test")), ("click_point", dict(x=0, y=0)),
+                       ("menu", dict(query="marker"))]:
+        check("F27", tool + " denied", read_only(client.tool(tool, **args)))
+    client = upgrade(False)
+    hold = writes(check, client, frames, directory) if ax else None
     disconnect("claude", hold)
     for key in ("codex", "goose", "cursor", "custom"):
         disconnect(key)
@@ -304,8 +310,9 @@ def lifecycle(e, stack, session, home, directory, suffix):
     disconnect("claude", edited=True)
     check("F24", "preserve user edit", matches(path, edited))
     state = harness.read_json(frames)
-    check("F24", "pending approval cannot mutate", state["details"] and not state["buttonPresses"]
-          and not state["active"] and not state["timesResignedActive"] and not send("state")["windowsInView"])
+    if hold:
+        check("F24", "pending approval cannot mutate", state["details"] and not state["buttonPresses"])
+    check("F24", "headless", not state["active"] and not state["timesResignedActive"] and not send("state")["windowsInView"])
     logs = [audit, directory / "agents.json", root / "wield.out", root / "wield.err"]
     check("F24", "credentials absent from logs and store",
           all(token.encode() not in file.read_bytes() for file in logs for token in secrets))
@@ -322,9 +329,6 @@ def run(e):
         stack.callback(lock.close)
         stack.callback(harness.down)
         home = stack.enter_context(tempfile.TemporaryDirectory(dir=session["directory"], prefix="clients-"))
-        if not harness.Wield(session["socket"]).state()["accessibility"]:
-            e.blocked("F26", "fixture", "Accessibility is off for WieldVerify")
-            return
         lifecycle(e, stack, session, Path(home), directory, suffix)
 
 
@@ -334,7 +338,6 @@ if __name__ == "__main__":
         run(evidence)
     except Exception as exc:
         # Never print exception contents from client data.
-        calls = traceback.extract_tb(exc.__traceback__)
-        context = " ".join(f"{f.name}:{f.lineno}" for f in calls if f.filename == __file__)
+        context = " ".join(str(f.lineno) for f in traceback.extract_tb(exc.__traceback__) if f.filename == __file__)
         evidence.check("lifecycle", context, False, "completed", type(exc).__name__)
     sys.exit(evidence.write())
