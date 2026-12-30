@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 90
     environment: release
     permissions:
-      contents: write
+      contents: write # Create the draft GitHub release and upload release assets.
     env:
       TAG: ${{ github.ref_name }}
       IDENTITY: 'Developer ID Application: Airship Labs LLC (S83BW9J7XW)'

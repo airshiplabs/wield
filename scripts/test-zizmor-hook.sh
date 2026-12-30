@@ -33,6 +33,9 @@ cat > "$tmp/clean.yml" <<'YAML'
 name: Example
 on: push
 permissions: {}
+concurrency:
+  group: example-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-latest

@@ -1,60 +1,14 @@
 name: File token limit
 
-on:
-  pull_request:
+on: pull_request
 
 permissions:
   contents: read
 
 concurrency:
-  group: file-token-limit-${{ github.ref }}
+  group: file-token-limit-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   file-token-limit:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Limit changed text files to 5,000 estimated tokens
-        shell: python
-        run: |
-          import subprocess
-
-          def git(*args):
-              return subprocess.check_output(["git", *args])
-
-          def blobs(revision):
-              result = {}
-              for entry in git("ls-tree", "-rlz", revision).split(b"\0"):
-                  if entry:
-                      header, path = entry.split(b"\t", 1)
-                      mode, kind, oid, size = header.split()
-                      if kind == b"blob":
-                          result[path] = (oid, int(size))
-              return result
-
-          def binary(oid):
-              # Git checks for a NUL in the first 8,000 bytes.
-              return b"\0" in git("cat-file", "blob", oid)[:8000]
-
-          # The first parent is the base used for this specific PR merge.
-          if len(git("show", "-s", "--format=%P", "HEAD").split()) != 2:
-              raise SystemExit("Expected a two-parent pull request merge")
-          base = blobs("HEAD^1")
-          limit = 20_000
-          failed = False
-          for path, (oid, size) in blobs("HEAD").items():
-              previous, old_size = base.get(path, (None, 0))
-              if size <= limit or oid == previous or binary(oid):
-                  continue
-              maximum = limit
-              if old_size > limit and not binary(previous):
-                  maximum = old_size - 1
-              if size > maximum:
-                  print(f"{path!r} has {size} bytes. Reduce to at most {maximum} bytes.")
-                  failed = True
-          raise SystemExit(failed)
+    uses: airshiplabs/.github/.github/workflows/reusable-file-token-limit.yml@8bd307c54ab1df5b3b190b85ee57f3d318ef5019
