@@ -329,7 +329,8 @@ def render(evidence, chrome, origin, device, scheme):
     })()""", True)
     expect("Speed links to measurements and dependencies",
            "Array.from(document.querySelectorAll('#speed a'), a => a.href)",
-           [REPO + "#speed", REPO + "/blob/main/Package.swift"])
+           [REPO + "#speed", REPO + "/blob/main/Package.swift",
+            REPO + "/blob/main/Tests/WieldCoreTests/RuleRouterTests.swift"])
     ink = chrome.evaluate(CANVAS_INK)
     evidence.check(
         name, "the hero drawing has lines in it", ink["inked"] > 0 and ink["lines"] > 0,

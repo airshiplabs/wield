@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wield any AI, in any app</title>
+  <title>Wield — Ask about anything on your Mac</title>
   <meta name="description" content="Wield is a free Mac app. Point at anything on your screen and ask AI about it. The answer appears right beside it, from the AI you choose.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#FBF7F1" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#151210" media="(prefers-color-scheme: dark)">
-  <meta property="og:title" content="Wield any AI, in any app">
+  <meta property="og:title" content="Wield — Ask about anything on your Mac">
   <meta property="og:description" content="A free Mac app. Point at anything on your screen and ask AI about it, with the AI you choose.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://getwield.ai/">
@@ -20,7 +20,7 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Wield any AI, in any app. A lease clause outlined in TextEdit with a chat beside it explaining the clause.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Wield any AI, in any app">
+  <meta name="twitter:title" content="Wield — Ask about anything on your Mac">
   <meta name="twitter:description" content="A free Mac app. Point at anything on your screen and ask AI about it, with the AI you choose.">
   <meta name="twitter:image" content="https://getwield.ai/og.png">
   <meta name="twitter:image:alt" content="Wield any AI, in any app. A lease clause outlined in TextEdit with a chat beside it explaining the clause.">
@@ -246,11 +246,11 @@ Energy used            $48.10
       <div class="wrap">
         <h2 id="privacy-title">Security and privacy</h2>
         <ul class="facts">
-          <li><h3>What your AI receives</h3><p>Each question includes the chat so far. Speech recognition runs on your Mac. Voice requests to a model send the transcript and window context, which can include a screenshot.</p></li>
-          <li><h3>What Wield protects</h3><p>Voice and agent tools refuse sensitive apps and mask detected password fields. Check the window for other private information before sharing it.</p></li>
+          <li><h3>What your AI receives</h3><p>Each question includes the chat so far. The v0.2.0 preview requires on-device speech recognition. In v0.1.0, dictation may use Apple’s servers. Voice requests to a model send the transcript and window context, which can include a screenshot.</p></li>
+          <li><h3>What Wield protects</h3><p>In the v0.2.0 preview, Voice and agent tools refuse sensitive apps and mask detected password fields. Check the window for other private information before sharing it.</p></li>
           <li><h3>Keys and chat history</h3><p>Wield stores API keys in Keychain and keeps no chat history after you close the panel. Your AI provider may keep its own records.</p></li>
         </ul>
-        <p class="note">Wield is open source under the MIT license. Sparkle 2.11.0 verifies signed updates.</p>
+        <p class="note">Wield is open source under the MIT license. Sparkle verifies signed updates.</p>
       </div>
     </section>
 
@@ -273,6 +273,7 @@ Energy used            $48.10
         <div class="sources">
           <a class="link" href="https://github.com/airshiplabs/wield#speed">Speed measurements</a>
           <a class="link" href="https://github.com/airshiplabs/wield/blob/main/Package.swift">Package.swift</a>
+          <a class="link" href="https://github.com/airshiplabs/wield/blob/main/Tests/WieldCoreTests/RuleRouterTests.swift">Router benchmark</a>
         </div>
       </div>
     </section>
@@ -307,7 +308,7 @@ Energy used            $48.10
             <h3>Build it from source</h3>
             <p class="note">Install the Xcode command line tools. See the README for signing instructions.</p>
           </div>
-          <pre class="shell"><code>git clone https://github.com/airshiplabs/wield.git
+          <pre class="shell" tabindex="0" role="region" aria-label="Build commands"><code>git clone https://github.com/airshiplabs/wield.git
 cd wield
 make run</code></pre>
         </div>
