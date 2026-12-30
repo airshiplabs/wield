@@ -19,9 +19,13 @@ enum AgentTextConfig {
 
     private static func scalar(_ value: String) -> Bool {
         if value == "true" || value == "false" || Int64(value).map(String.init) == value { return true }
-        if value.hasPrefix("\""), !value.contains("\\/"), !value.contains("\\u"),
-           (try? JSONDecoder().decode(String.self, from: Data(value.utf8))) != nil { return true }
-        return value.count >= 2 && value.first == "'" && value.last == "'" && !value.dropFirst().dropLast().contains("'")
+        let bytes = value.utf8
+        guard bytes.count >= 2 else { return false }
+        if bytes.first == 0x22 && bytes.last == 0x22 {
+            return !bytes.contains("\\/".utf8) && !bytes.contains("\\u".utf8)
+                && (try? JSONDecoder().decode(String.self, from: Data(bytes))) != nil
+        }
+        return bytes.first == 0x27 && bytes.last == 0x27 && !bytes.dropFirst().dropLast().contains(0x27)
     }
 
     private static func array(_ value: String) -> Bool {

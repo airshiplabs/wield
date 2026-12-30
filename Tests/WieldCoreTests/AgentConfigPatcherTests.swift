@@ -59,6 +59,33 @@ struct AgentConfigPatcherTests {
         #expect(!FileManager.default.fileExists(atPath: credential.path))
     }
 
+    @Test func preservesServersAfterCombiningMark() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let original = #"{"note":"\#u{0301}","mcpServers":{"other":{"command":"/usr/bin/true"}}}"#
+        let file = try fixture(.claude, original)
+        try patcher.install(.claude, token: token, manual: false)
+        let root = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        let servers = try #require(root?["mcpServers"] as? [String: [String: Any]])
+        #expect(servers["other"]?["command"] as? String == "/usr/bin/true")
+        #expect(servers["wield"]?["command"] as? String == patcher.executable)
+        try patcher.remove(.claude, hash: #require(MCPPolicy.digest(token)))
+        #expect(try Data(contentsOf: file) == Data(original.utf8))
+    }
+
+    @Test(arguments: [
+        (AgentClient.claude, #"{"note":"\#u{0301}","mcpServers":{"wield":{"command":"/usr/bin/true"}}}"#),
+        (.codex, "model = 'a'\u{0301}b'"),
+        (.goose, "GOOSE_MODEL: \"\\/\u{0301}\""),
+    ])
+    func rejectsAmbiguousConfig(client: AgentClient, original: String) throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = try fixture(client, original)
+        #expect(throws: AgentConfigPatcher.Failure.unsupported) {
+            try patcher.install(client, token: token, manual: false)
+        }
+        #expect(try Data(contentsOf: file) == Data(original.utf8))
+    }
+
     @Test(arguments: [
         (AgentClient.claude, "{"),
         (.claude, #"{"mcpServers":{"wi\u0065ld":{}}}"#),

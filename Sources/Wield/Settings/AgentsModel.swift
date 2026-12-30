@@ -41,6 +41,19 @@ import WieldCore
         }
     }
 
+    nonisolated static func appNames(at url: URL) -> [(String?, String?)] {
+        guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { return [] }
+        var names = [FileManager.default.displayName(atPath: url.path)]
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            if let name = bundle.infoDictionary?[key] as? String { names.append(name) }
+            if let name = bundle.localizedInfoDictionary?[key] as? String { names.append(name) }
+            if let name = bundle.object(forInfoDictionaryKey: key) as? String { names.append(name) }
+        }
+        // Keep the filename as the picker label after checking every alias.
+        names.append(url.deletingPathExtension().lastPathComponent)
+        return names.map { (id, $0) }
+    }
+
     func findApps() async {
         guard Desktop.allowsLiveInput else { return }
         let installed = await Task.detached(priority: .utility) {
@@ -50,7 +63,7 @@ import WieldCore
             for folder in folders {
                 let urls = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
                 for url in urls ?? [] where url.pathExtension == "app" {
-                    apps.append((Bundle(url: url)?.bundleIdentifier, url.deletingPathExtension().lastPathComponent))
+                    apps.append(contentsOf: AgentsModel.appNames(at: url))
                 }
             }
             return apps

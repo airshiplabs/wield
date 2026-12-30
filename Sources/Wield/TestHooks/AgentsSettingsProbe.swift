@@ -46,8 +46,15 @@ import WieldCore
             && !NSApp.isActive && !panel.isKeyWindow && Headless.windowsInView.isEmpty
         results["passive"] = try unchanged() && !files.fileExists(atPath: model.store.directory.path)
             && !files.fileExists(atPath: home.appendingPathComponent(".wield-mcp").path)
-        model.setApps([("example", "Notes"), ("com.apple.Terminal", "Shell"), ("other", "Mail")])
-        results["apps"] = model.applicationIDs == ["example"]
+        let app = home.appendingPathComponent("Example.app")
+        let locale = app.appendingPathComponent("Contents/Resources/en.lproj")
+        try files.createDirectory(at: locale, withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "test.localized", "CFBundleName": "Example", "CFBundleDevelopmentRegion": "en"]
+        try PropertyListEncoder().encode(info).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        try Data(#""CFBundleDisplayName" = "Courrier";"#.utf8).write(to: locale.appendingPathComponent("InfoPlist.strings"))
+        let aliases = AgentsModel.appNames(at: app)
+        model.setApps(aliases + [("example", "Notes"), ("com.apple.Terminal", "Shell"), ("other", "Mail")])
+        results["apps"] = aliases.contains { $0.1 == "Courrier" } && model.applicationIDs == ["example"]
         model.connect(.codex, draft: MCPPolicy.Agent(id: "codex", tokenHash: ""), manual: false)
         guard let agent = model.agents.first else { return results }
         let tokenURL = home.appendingPathComponent(".wield-mcp/" + agent.tokenHash + ".managed")
