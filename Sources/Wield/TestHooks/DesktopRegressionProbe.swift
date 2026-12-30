@@ -133,9 +133,9 @@ import WieldCore
     static func approval() async throws -> [String: Bool] {
         guard let panel = NSApp.windows.first(where: { $0.isVisible && $0.title == "Wield • desktop" }),
               let deny = button("Deny", panel) else { return ["pending": false] }
+        defer { deny.performClick(nil) }
         let once = button("Allow once", panel) != nil
         let pending = try await challenge(panel, once ? "Allow once" : "Allow session")
-        deny.performClick(nil)
         return ["pending": pending, "once": once]
     }
 

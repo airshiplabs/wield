@@ -1,4 +1,4 @@
-.PHONY: app run stop test check install-hooks e2e verify verify-voice verify-app verify-site verify-scripts verify-up verify-down
+.PHONY: app run stop test check install-hooks e2e verify verify-regression verify-voice verify-app verify-site verify-scripts verify-up verify-down
 
 app:
 	scripts/bundle.sh
@@ -23,7 +23,12 @@ test:
 e2e:
 	scripts/e2e.sh
 
-verify: test verify-voice verify-scripts verify-site verify-app
+verify: verify-regression
+	scripts/check-zizmor.sh
+	scripts/test-zizmor-hook.sh
+
+verify-regression:
+	python3 scripts/verify/regression_matrix.py
 
 verify-voice:
 	mkdir -p build

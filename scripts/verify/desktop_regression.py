@@ -200,7 +200,7 @@ def live(e, session, directory, probe, token, suffix):
                 return reply if "once" in reply else None
 
             answer = harness.wait_for("approval panel", challenge, timeout=5)
-            pending = answer["pending"] and (group != GATE or answer["once"])
+            pending = answer["pending"] and answer["once"] == (group == GATE)
             result = client.reply()["result"]
             check(e, group, LIVE[group][0], denied(state(), pending, result))
     audit = [json.loads(line) for line in (directory / "audit.jsonl").read_text().splitlines()]
