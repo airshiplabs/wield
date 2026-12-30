@@ -81,7 +81,26 @@ import Vision
         return labels.contains(state.settingsTab)
     }
 
-    // Compare the cached toolbar with the actual window on the live test desktop.
+    // The glass selection needs the window compositor. In a dark bitmap cache it
+    // becomes an opaque white mask. Let AppKit print the native titlebar instead.
+    private func render(_ frame: NSView, content: NSView, into image: NSBitmapImageRep) throws {
+        guard #available(macOS 26, *),
+              window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua else {
+            frame.cacheDisplay(in: frame.bounds, to: image)
+            return
+        }
+        let pane = content.convert(content.bounds, to: frame)
+        let titlebar = frame.bounds.divided(atDistance: pane.height, from: .minYEdge).remainder
+        guard let chrome = NSPDFImageRep(data: frame.dataWithPDF(inside: titlebar)),
+              let context = NSGraphicsContext(bitmapImageRep: image) else { throw ControlError("Settings frame") }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        frame.displayIgnoringOpacity(pane, in: context)
+        guard chrome.draw(in: titlebar) else { throw ControlError("Settings titlebar") }
+    }
+
+    // Independently check the real composited window on the live test desktop.
     func captureLiveAgents() async throws -> Bool {
         guard DesktopRegressionProbe.live, Desktop.allowsLiveInput, CGPreflightScreenCaptureAccess(),
               state.settingsTab == "Agents", window.isVisible,
@@ -112,9 +131,7 @@ import Vision
         frame.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         guard let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { throw ControlError(name) }
-        window.effectiveAppearance.performAsCurrentDrawingAppearance {
-            frame.cacheDisplay(in: frame.bounds, to: image)
-        }
+        try render(frame, content: content, into: image)
         guard let png = image.representation(using: .png, properties: [:]) else { throw ControlError(name) }
         let url = root.appendingPathComponent(name + ".png")
         try png.write(to: url)

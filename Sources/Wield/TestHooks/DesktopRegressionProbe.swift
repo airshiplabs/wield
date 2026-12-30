@@ -61,7 +61,7 @@ import WieldCore
         if live && Desktop.allowsLiveInput {
             NSApp.appearance = NSAppearance(named: .darkAqua)
             try probe.select("Agents")
-            result["darkCache"] = try await probe.capture("Agents-dark-cache", ocr: true)
+            result["darkOffscreen"] = try await probe.capture("Agents-dark-offscreen", ocr: true)
             result["darkLive"] = try await probe.captureLiveAgents()
         }
         let count = state.settings.connections.count

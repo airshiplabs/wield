@@ -26,16 +26,16 @@ def reply(reason, failed=True):
 
 
 class Controls(unittest.TestCase):
-    def test_missing_live_capture_keeps_cached_evidence(self):
+    def test_missing_live_capture_keeps_offscreen_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             evidence = Mock()
             evidence.picture_path.return_value = root / "saved.png"
-            cached = root / "Agents-dark-cache.png"
-            cached.write_bytes(png(bytes([128, 128, 128, 255])))
-            dark_toolbar(evidence, root, {"darkCache": True})
+            offscreen = root / "Agents-dark-offscreen.png"
+            offscreen.write_bytes(png(bytes([128, 128, 128, 255])))
+            dark_toolbar(evidence, root, {"darkOffscreen": True})
             self.assertEqual([call.args[2] for call in evidence.check.call_args_list], [False, True])
-            self.assertEqual(evidence.picture_path.return_value.read_bytes(), cached.read_bytes())
+            self.assertEqual(evidence.picture_path.return_value.read_bytes(), offscreen.read_bytes())
 
     def test_pixels(self):
         with tempfile.TemporaryDirectory() as root:

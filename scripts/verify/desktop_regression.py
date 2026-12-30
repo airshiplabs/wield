@@ -243,13 +243,13 @@ def indicator(rows, title, granted):
 
 
 def dark_toolbar(e, root, result):
-    for source, key, label in (("live", "darkLive", "live"), ("cache", "darkCache", "cached")):
+    for source, key in (("live", "darkLive"), ("offscreen", "darkOffscreen")):
         picture = root / f"Agents-dark-{source}.png"
         present = picture.is_file() and picture.stat().st_size > 0
         if present:
             shutil.copyfile(picture, e.picture_path(picture.stem))
         visible = result.get(key) is True
-        e.check(SETTINGS, f"F02 {label} dark toolbar shows Agents", present and visible,
+        e.check(SETTINGS, f"F02 {source} dark toolbar shows Agents", present and visible,
                 True, visible if present else "missing image")
 
 
