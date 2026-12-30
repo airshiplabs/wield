@@ -101,16 +101,18 @@ struct ActivitySettingsView: View {
     var body: some View {
         Form {
             Section {
-                Text(verbatim: activity.explanation)
-                Text("The separate agent security log stays on.").foregroundStyle(.primary)
-            }
-            Section {
                 Toggle("Save activity on this Mac", isOn: Binding(get: { activity.enabled }, set: { on in
                     if on { activity.enable() }
                     else if activity.records.isEmpty && !activity.loadFailed { activity.disableAndDelete() }
                     else { confirmation = .disable }
                 }))
                 .toggleStyle(.switch)
+            } footer: {
+                Text(verbatim: activity.explanation + " The separate agent security log stays on.")
+                    .settingsFooter
+            }
+            .disabled(activity.updating || activity.pendingPurge)
+            Section {
                 Picker("Keep for", selection: Binding(get: { activity.retention }, set: { value in
                     if value.rawValue < activity.retention.rawValue && activity.affected(by: value) > 0 {
                         confirmation = .shorten(value)
@@ -121,12 +123,15 @@ struct ActivitySettingsView: View {
                     }
                 }
                 .disabled(activity.loadFailed)
-                Text("Older entries may be removed sooner when storage is full.").foregroundStyle(.primary)
                 Button("Clear History…", role: .destructive) { confirmation = .clear }
                     .disabled(!activity.enabled || (activity.records.isEmpty && !activity.loadFailed))
+            } footer: {
+                Text("Older entries may be removed sooner when storage is full.").settingsFooter
             }
             .disabled(activity.updating || activity.pendingPurge)
-            Section { ActivityProblem(activity: activity) }
+            if activity.pendingPurge || activity.loadFailed || activity.notice != nil {
+                Section { ActivityProblem(activity: activity) }
+            }
         }
         .formStyle(.grouped)
         .onAppear { activity.opened() }

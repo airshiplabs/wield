@@ -26,26 +26,26 @@ import WieldCore
         func unchanged() throws -> Bool {
             try fixtures.allSatisfy { try Data(contentsOf: $0.key) == $0.value }
         }
-        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 540, height: 620),
-                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        let state = AppState()
-        state.settingsTab = "Agents"
-        let view = NSHostingView(rootView: SettingsView(appState: state, agents: model))
-        panel.contentView = view
-        Desktop.show(panel)
-        defer { panel.orderOut(nil) }
-        func render(_ name: String) async throws {
-            try await Task.sleep(for: .milliseconds(300))
-            view.layoutSubtreeIfNeeded()
-            guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw ControlError("No bitmap") }
-            view.cacheDisplay(in: view.bounds, to: image)
-            guard let data = image.representation(using: .png, properties: [:]) else { throw ControlError("No PNG") }
-            try data.write(to: directory.appendingPathComponent(name + ".png"))
-        }
-        try await render("agents-settings")
+        let probe = SettingsWindowProbe(root: directory, agents: model)
+        defer { probe.window.close() }
         var results = [String: Bool]()
-        results["form"] = model.loaded && model.installed.count == 4 && view.bounds.size == CGSize(width: 540, height: 620)
-            && !NSApp.isActive && !panel.isKeyWindow && Headless.windowsInView.isEmpty
+        for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            probe.window.appearance = NSAppearance(named: appearance)
+            for tab in ["General", "Voice", "Activity", "Agents"] {
+                try probe.select(tab)
+                let key = "settings-\(mode)-\(tab.lowercased())"
+                let rendered = try await probe.capture(key, compact: true)
+                results[key] = rendered && probe.state.settingsTab == tab
+            }
+            model.customName = "my-agent"
+            results["settings-\(mode)-custom"] = try await probe.capture("settings-\(mode)-custom", ocr: true)
+            model.expandedID = model.customName
+            results["settings-\(mode)-manual"] = try await probe.capture("settings-\(mode)-manual", ocr: true)
+            model.expandedID = nil
+            model.customName = ""
+        }
+        results["form"] = model.loaded && model.installed.count == 4
+            && !NSApp.isActive && !probe.window.isKeyWindow && Headless.windowsInView.isEmpty
         results["passive"] = try unchanged() && !files.fileExists(atPath: model.store.directory.path)
             && !files.fileExists(atPath: home.appendingPathComponent(".wield-mcp").path)
         let app = home.appendingPathComponent("Example.app")
@@ -63,9 +63,14 @@ import WieldCore
         let token = String(decoding: try MCPPrivateFile.read(tokenURL.path, limit: 32), as: UTF8.self)
         results["issue"] = try MCPPolicy.authenticate(token, in: model.store.list()) == agent
             && agent.readOnly && agent.apps.isEmpty && !unchanged()
-        try await render("agents-registered")
+        results["registered"] = try await probe.capture("agents-registered")
         model.expandedID = agent.id
-        try await render("agents-permissions")
+        for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            probe.window.appearance = NSAppearance(named: appearance)
+            let key = "settings-\(mode)-expanded"
+            results[key] = try await probe.capture(key, ocr: true)
+        }
+        results["reopen"] = probe.reopenActivity()
         let other = AgentsModel(directory: model.store.directory, home: home, executable: URL(fileURLWithPath: "/bin/false"))
         other.discover()
         results["timeout"] = model.status(agent, now: .now.addingTimeInterval(61)) == "Needs attention"

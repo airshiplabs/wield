@@ -71,7 +71,7 @@ import WieldCore
             state.settingsTab = "Activity"
             let body = Group {
                 if name == "settings" || name == "disable" {
-                    SettingsView(appState: self.state)
+                    SettingsView(appState: self.state, agents: nil)
                 } else {
                     ActivityView(activity: self.activity, settings: {}, board: self.board,
                                  filter: filter, expanded: expanded, selection: expanded,

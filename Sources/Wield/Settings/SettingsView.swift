@@ -4,47 +4,28 @@ import SwiftUI
 import AVFoundation
 import WieldCore
 
-@MainActor
-final class SettingsWindowController {
-    private var window: NSWindow?
-
-    func show(appState: AppState) {
-        if window == nil {
-            let created = NSWindow(
-                contentRect: CGRect(x: 0, y: 0, width: 540, height: 620),
-                styleMask: [.titled, .closable],
-                backing: .buffered,
-                defer: false
-            )
-            created.title = "Wield Settings"
-            created.isReleasedWhenClosed = false
-            created.contentView = NSHostingView(rootView: SettingsView(appState: appState))
-            created.center()
-            window = created
-        }
-        guard let window else { return }
-        Desktop.activateApp()
-        Desktop.show(window)
-        Desktop.giveKeys(to: window)
+extension Text {
+    var settingsFooter: some View {
+        font(.callout).foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 struct SettingsView: View {
     @Bindable var appState: AppState
-    @State var agents = AgentsModel.current()
+    let agents: AgentsModel?
 
     var body: some View {
-        TabView(selection: $appState.settingsTab) {
-            general.tag("General").tabItem { Text("General") }
-            VoiceSettings(appState: appState).tag("Voice").tabItem { Text("Voice") }
-            Group {
-                if let agents { AgentsSettingsView(model: agents) }
-                else { Text("Agent settings unavailable.") }
-            }.tag("Agents").tabItem { Text("Agents") }
-            ActivitySettingsView(activity: appState.activity)
-                .tag("Activity").tabItem { Text("Activity") }
+        switch appState.settingsTab {
+        case "Voice": VoiceSettings(appState: appState)
+        case "Agents":
+            if let agents { AgentsSettingsView(model: agents) }
+            else { Text("Agent settings unavailable.") }
+        case "Activity": ActivitySettingsView(activity: appState.activity)
+        default: general
         }
-        .frame(width: 540, height: 620)
     }
 
     private var general: some View {
@@ -163,13 +144,17 @@ private struct PermissionRow: View {
 private struct HotKeyRecorder: View {
     let title: String
     let combo: KeyCombo?
+    var clear: (() -> Void)?
     let record: (KeyCombo) -> Void
     @State private var monitor: Any?
 
     var body: some View {
         LabeledContent(title) {
-            Button(monitor == nil ? combo?.display ?? "Record shortcut" : "Press a shortcut…") {
-                if monitor == nil { startRecording() } else { stopRecording() }
+            HStack {
+                Button(monitor == nil ? combo?.display ?? "Record shortcut" : "Press a shortcut…") {
+                    if monitor == nil { startRecording() } else { stopRecording() }
+                }
+                if let clear, combo != nil { Button("Clear", action: clear) }
             }
         }
         .onDisappear(perform: { stopRecording() })
@@ -202,18 +187,18 @@ private struct ConnectionEditor: View {
 
     var body: some View {
         DisclosureGroup(connection.name.isEmpty ? "Untitled" : connection.name) {
-            TextField("Name", text: $connection.name)
+            TextField("Name", text: $connection.name, prompt: Text("Connection name"))
             switch connection.kind {
             case let .api(baseURL, model, acceptsImages):
                 TextField("Base URL", text: Binding(
                     get: { baseURL },
                     set: { connection.kind = .api(baseURL: $0, model: model, acceptsImages: acceptsImages) }
-                ))
+                ), prompt: Text("https://example.com/v1"))
                 TextField("Model", text: Binding(
                     get: { model },
                     set: { connection.kind = .api(baseURL: baseURL, model: $0, acceptsImages: acceptsImages) }
-                ))
-                SecureField("API key", text: $apiKey)
+                ), prompt: Text("Model ID"))
+                SecureField("API key", text: $apiKey, prompt: Text("Enter API key"))
                     .onAppear { apiKey = Keychain.read(account: connection.id.uuidString) ?? "" }
                     .onChange(of: apiKey) { Keychain.write(apiKey, account: connection.id.uuidString) }
                 Toggle("Model accepts images", isOn: Binding(
@@ -248,6 +233,7 @@ private struct ConnectionEditor: View {
             Button("Delete Connection", role: .destructive, action: onDelete)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .textFieldStyle(.roundedBorder)
     }
 }
 
@@ -259,25 +245,30 @@ struct VoiceSettings: View {
     var body: some View {
         @Bindable var preferences = appState.voice
         Form {
-            Section("Voice control") {
-                Picker("Activation", selection: $preferences.activation) {
+            Section {
+                Picker(selection: $preferences.activation) {
                     Text("Hold-to-Talk").tag(VoiceActivationMode.holdToTalk)
                     Text("Toggle shortcut").tag(VoiceActivationMode.toggle)
                     Text("Wake Word").tag(VoiceActivationMode.wakeWord).disabled(true)
+                } label: {
+                    Text("Activation")
+                    Text(preferences.activation == .toggle ? "Press once to speak and again to finish." : "Hold to speak. Release to finish.")
                 }
-                Text(preferences.activation == .toggle ? "Press once to speak and again to finish." : "Hold to speak. Release to finish.")
-                HStack {
-                    HotKeyRecorder(title: "Voice shortcut", combo: preferences.shortcut) { appState.setVoiceShortcut($0) }
-                    if preferences.shortcut != nil { Button("Clear") { appState.setVoiceShortcut(nil) } }
-                }
-                if let error = preferences.error { Text(error).foregroundStyle(.red) }
-                Picker("Default mode", selection: $preferences.mode) {
+                HotKeyRecorder(title: "Voice shortcut", combo: preferences.shortcut,
+                               clear: { appState.setVoiceShortcut(nil) }) { appState.setVoiceShortcut($0) }
+                if let error = preferences.error { Text(error).font(.caption).foregroundStyle(.red) }
+                Picker(selection: $preferences.mode) {
                     Text("Guide").tag(VoiceControlMode.guide)
                     Text("Act with preview").tag(VoiceControlMode.act)
+                } label: {
+                    Text("Default mode")
+                    Text(preferences.mode == .guide ? "Just show me. You control the app." : "Click to approve each change.")
                 }
-                Text(preferences.mode == .guide ? "Just show me. You control the app." : "Click to approve each change.")
+            } header: {
+                Text("Voice control")
+            } footer: {
                 Text("Use the Voice menu or your shortcut. Each change needs a physical click. Wake word listening is unavailable.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .settingsFooter
             }
             Section("Speech") {
                 Toggle("Spoken replies", isOn: $preferences.spoken)
@@ -295,18 +286,21 @@ struct VoiceSettings: View {
                                                       voiceID: preferences.voiceID.isEmpty ? nil : preferences.voiceID)
                         }.disabled(!available || NSWorkspace.shared.isVoiceOverEnabled)
                         Button("Stop") { VoiceSpeaker.shared.stop() }
-                        if !available { Text("Choose another voice.") }
-                        if NSWorkspace.shared.isVoiceOverEnabled { Text("VoiceOver is speaking for Wield.") }
                     }
+                    if !available { Text("Choose another voice.") }
+                    if NSWorkspace.shared.isVoiceOverEnabled { Text("VoiceOver is speaking for Wield.") }
                 }
             }
-            Section("Permissions") {
+            Section {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     ForEach(Permissions.VoicePermission.allCases, id: \.self) { permission in
                         VoicePermissionRow(permission: permission, status: Desktop.allowsLiveInput ? permission.status : .notRequested)
                     }
                 }
-                if let local { Text(Self.privacy(local)).font(.callout).foregroundStyle(.secondary) }
+            } header: {
+                Text("Permissions")
+            } footer: {
+                if let local { Text(Self.privacy(local)).settingsFooter }
             }
         }
         .formStyle(.grouped)
@@ -333,8 +327,8 @@ struct VoicePermissionRow: View {
             switch status {
             case .denied: Button("Open System Settings", action: { permission.request() })
             case .notRequested: Button("Request Access", action: { permission.request() })
-            case .allowed: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            case .restricted: Image(systemName: "lock")
+            case .allowed: Label("On", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            case .restricted: Label("Restricted", systemImage: "lock")
             }
         } label: {
             Text("\(permission.rawValue) · \(status.rawValue)")

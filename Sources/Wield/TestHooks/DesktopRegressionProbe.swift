@@ -46,34 +46,15 @@ import WieldCore
     }
 
     static func settings(_ root: URL) async throws -> [String: Bool] {
-        let state = AppState()
-        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 540, height: 620),
-                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        defer { panel.orderOut(nil) }
+        let probe = SettingsWindowProbe(root: root)
+        defer { probe.window.close() }
+        let state = probe.state
         var result = [String: Bool]()
-        panel.appearance = NSAppearance(named: .aqua)
-        let names = ["General", "Voice", "Agents", "Activity"]
-        for tab in names {
-            state.settingsTab = tab
-            let view = NSHostingView(rootView: SettingsView(appState: state))
-            panel.contentView = view
-            Desktop.show(panel)
-            let deadline = ContinuousClock.now + .seconds(3)
-            var control: NSTabView?
-            repeat {
-                try await Task.sleep(for: .milliseconds(30))
-                view.layoutSubtreeIfNeeded()
-                control = find(view) { $0.selectedTabViewItem?.label == tab }
-            } while control == nil && ContinuousClock.now < deadline
-            result[tab] = control?.tabViewItems.map { $0.label } == names
-            guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw ControlError(tab) }
-            view.cacheDisplay(in: view.bounds, to: image)
-            let url = root.appendingPathComponent(tab + ".png")
-            try image.representation(using: .png, properties: [:])?.write(to: url)
-            let request = VNRecognizeTextRequest()
-            try VNImageRequestHandler(url: url).perform([request])
-            let rows = request.results?.map { [$0.topCandidates(1).first?.string ?? "", String(Double($0.boundingBox.midY))] }
-            try JSONEncoder().encode(rows).write(to: url.appendingPathExtension("json"))
+        probe.window.appearance = NSAppearance(named: .aqua)
+        for tab in ["General", "Voice", "Agents", "Activity"] {
+            try probe.select(tab)
+            let rendered = try await probe.capture(tab, ocr: true)
+            result[tab] = rendered && state.settingsTab == tab
         }
         let count = state.settings.connections.count
         state.add(.customCommand)
