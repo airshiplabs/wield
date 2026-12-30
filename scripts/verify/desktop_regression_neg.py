@@ -5,8 +5,9 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest.mock import Mock
 
-from desktop_regression import GATE, LIVE, badge, covered, denied, indicator, rgba, solid, status
+from desktop_regression import GATE, LIVE, badge, covered, dark_toolbar, denied, indicator, rgba, solid, status
 
 
 def png(center):
@@ -25,6 +26,17 @@ def reply(reason, failed=True):
 
 
 class Controls(unittest.TestCase):
+    def test_missing_live_capture_keeps_cached_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            evidence = Mock()
+            evidence.picture_path.return_value = root / "saved.png"
+            cached = root / "Agents-dark-cache.png"
+            cached.write_bytes(png(bytes([128, 128, 128, 255])))
+            dark_toolbar(evidence, root, {"darkCache": True})
+            self.assertEqual([call.args[2] for call in evidence.check.call_args_list], [False, True])
+            self.assertEqual(evidence.picture_path.return_value.read_bytes(), cached.read_bytes())
+
     def test_pixels(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "field.png"

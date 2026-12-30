@@ -50,16 +50,15 @@ import WieldCore
         defer { probe.window.close() }
         let state = probe.state
         var result = [String: Bool]()
-        probe.window.appearance = NSAppearance(named: .aqua)
+        let original = NSApp.appearance
+        defer { NSApp.appearance = original }
+        NSApp.appearance = NSAppearance(named: .aqua)
         for tab in ["General", "Voice", "Agents", "Activity"] {
             try probe.select(tab)
             let rendered = try await probe.capture(tab, ocr: true)
             result[tab] = rendered && state.settingsTab == tab
         }
         if live && Desktop.allowsLiveInput {
-            let original = NSApp.appearance
-            defer { NSApp.appearance = original }
-            probe.window.appearance = nil
             NSApp.appearance = NSAppearance(named: .darkAqua)
             try probe.select("Agents")
             result["darkCache"] = try await probe.capture("Agents-dark-cache", ocr: true)

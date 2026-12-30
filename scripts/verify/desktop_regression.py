@@ -242,6 +242,17 @@ def indicator(rows, title, granted):
     return False
 
 
+def dark_toolbar(e, root, result):
+    for source, key, label in (("live", "darkLive", "live"), ("cache", "darkCache", "cached")):
+        picture = root / f"Agents-dark-{source}.png"
+        present = picture.is_file() and picture.stat().st_size > 0
+        if present:
+            shutil.copyfile(picture, e.picture_path(picture.stem))
+        visible = result.get(key) is True
+        e.check(SETTINGS, f"F02 {label} dark toolbar shows Agents", present and visible,
+                True, visible if present else "missing image")
+
+
 def run(e):
     headless = harness.headless()
     with harness.take_desktop():
@@ -282,11 +293,7 @@ def run(e):
                     rows[tab] = harness.read_json(root / (tab + ".png.json"))
                     shutil.copyfile(root / (tab + ".png"), e.picture_path(tab))
                 if not headless:
-                    for source in ("live", "cache"):
-                        picture = f"Agents-dark-{source}"
-                        shutil.copyfile(root / (picture + ".png"), e.picture_path(picture))
-                    e.check(SETTINGS, "F02 live dark toolbar shows Agents", result["darkLive"], True, result["darkLive"])
-                    e.check(SETTINGS, "F02 cached dark toolbar shows Agents", result["darkCache"], True, result["darkCache"])
+                    dark_toolbar(e, root, result)
                 rendered = {t for t in tabs if result[t] and tabs[t] in [text for text, _ in rows[t]]}
                 check(e, SETTINGS, "F02 General, Voice and Agents render",
                       {"General", "Voice", "Agents"} <= rendered)

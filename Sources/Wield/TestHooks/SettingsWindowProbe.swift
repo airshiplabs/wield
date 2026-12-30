@@ -94,8 +94,8 @@ import Vision
         config.ignoreShadowsSingleWindow = true
         if #available(macOS 14.2, *) { config.includeChildWindows = false }
         config.showsCursor = false
-        config.width = Int(window.frame.width)
-        config.height = Int(window.frame.height)
+        config.width = Int(window.frame.width * window.backingScaleFactor)
+        config.height = Int(window.frame.height * window.backingScaleFactor)
         let raw = try await SCScreenshotManager.captureImage(
             contentFilter: SCContentFilter(desktopIndependentWindow: own), configuration: config)
         guard let png = NSBitmapImageRep(cgImage: raw).representation(using: .png, properties: [:]) else { return false }
