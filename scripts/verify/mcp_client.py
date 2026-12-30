@@ -43,6 +43,14 @@ class Client:
         self.process.stdin.write(request(method, params, self.number))
         self.process.stdin.flush()
 
+    def require_pending(self):
+        if select.select([self.process.stdout], [], [], 0)[0]:
+            result = self.reply()["result"]
+            for reason in ("Target unavailable", "secure-field", "Physical approval required", "Window changed or look required"):
+                if result["isError"] and result["content"][0]["text"] == reason:
+                    raise harness.Failure("Before approval: " + reason)
+            raise harness.Failure("Unexpected response before approval")
+
     def reply(self):
         if not select.select([self.process.stdout], [], [], 8)[0]:
             raise harness.Failure("No response")

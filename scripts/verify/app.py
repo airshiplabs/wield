@@ -31,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness
+from hook_markers import MARKERS, EXCLUDED
 import sparkle
 from ui_probe import agents_settings, headless_ui
 
@@ -867,26 +868,16 @@ def shipped_build(evidence):
         evidence.check(name, f"{expected} in Info.plist and signature",
                        identifier == expected and signed_ids == [expected],
                        [expected, expected], [identifier, *signed_ids])
-    markers = [
-        "WIELD_VERIFY_DIR", harness.DEFAULTS_DOMAIN, "select-connection", "--verify-voice-audio",
-        "--verify-voice-ui", "--verify-about-window", "verify-grounding", "voice_integration", "verify-guide-overlay",
-        "voice-transcript", "VoiceFixture", "VoiceIntegrationProbe", "AgentsSettingsProbe",
-        '{"jsonrpc":"2.0","id":1,"method":"initialize"',  # The optimizer can omit the probe's type name.
-    ]
-    # Swift can encode short literals inline. They are forbidden in the release too,
-    # but only the longer command and type names reliably appear in strings output.
-    excluded = markers + ["AgentHandshakeProbe", "voice-press", "voice-release", "voice-state", "voice-lock"]
-
     def hook_strings(path, names):
         strings = harness.run("strings", "-a", path).stdout
         return [marker for marker in names if marker in strings]
 
     evidence.check(
         name, "the hooked binary contains the hook strings, so the next check can fail",
-        hook_strings(harness.WIELD_BINARY, markers) == markers, markers, hook_strings(harness.WIELD_BINARY, markers),
+        hook_strings(harness.WIELD_BINARY, MARKERS) == MARKERS, MARKERS, hook_strings(harness.WIELD_BINARY, MARKERS),
     )
     evidence.check(
-        name, "the shipped binary contains no test hooks", hook_strings(binary, excluded) == [], [], hook_strings(binary, excluded),
+        name, "the shipped binary contains no test hooks", hook_strings(binary, EXCLUDED) == [], [], hook_strings(binary, EXCLUDED),
     )
 
 
@@ -1105,6 +1096,10 @@ def drive(evidence, profile, scenarios, session):
     try:
         run = Run(evidence, session)
         state = run.wield.state()
+        if run.headless and not state["accessibility"]:
+            for name, _, _ in scenarios:
+                evidence.blocked(name, "Accessibility", "Accessibility is off for WieldVerify")
+            return
         if not evidence.check(
             "setup", "Accessibility is on for the hooked Wield", state["accessibility"], "on",
             "off. Turn on Wield in System Settings > Privacy & Security > Accessibility, then run again.",

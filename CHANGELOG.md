@@ -29,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- MCP point clicks now reach exposed controls when a click-through Dock
+  window covers the screen. Wield still rejects clicks blocked by another window.
 - Verification builds use their own macOS permission grants.
 - Wield logs the reason when the local MCP listener fails to start.
 - Wield accepts an action list only at the end of a reply.

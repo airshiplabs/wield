@@ -1138,14 +1138,11 @@ extension ElementReader {
     }
 
     func mcpMatches(_ target: ActTarget, step: ActionStep, view: MCPWindow) async -> Bool {
-        await onQueue {
-            if case let .click(point) = step {
-                guard let fresh = self.pointTarget(point, view: view), !fresh.description.isSecure,
-                      fresh.description == target.description, CFEqual(fresh.element.element, target.element.element)
-                else { return false }
-                return self.current(view)
-            }
-            return self.unchanged(target, step: step, in: view.capture) && self.matchesWindow(target, view)
+        if case let .click(point) = step {
+            return await matchesPoint(point, target: target, view: view)
+        }
+        return await onQueue {
+            self.unchanged(target, step: step, in: view.capture) && self.matchesWindow(target, view)
         }
     }
 

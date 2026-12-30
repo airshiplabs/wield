@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite B. Build with scripts/verify/build.sh. Live input requires the desktop permit."""
+"""Suite B. Live input requires the desktop permit."""
 import base64
 from contextlib import nullcontext
 import ctypes as ct
@@ -196,11 +196,12 @@ def live(e, session, directory, probe, token, suffix):
             client.send("tools/call", {"name": "click_point", "arguments": target})
 
             def challenge():
+                client.require_pending()
                 reply = probe.send("approval")
                 return reply if "once" in reply else None
 
             answer = harness.wait_for("approval panel", challenge, timeout=5)
-            pending = answer["pending"] and (group != GATE or answer["once"])
+            pending = answer["pending"] and answer["once"] == (group == GATE)
             result = client.reply()["result"]
             check(e, group, LIVE[group][0], denied(state(), pending, result))
     audit = [json.loads(line) for line in (directory / "audit.jsonl").read_text().splitlines()]
