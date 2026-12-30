@@ -1,140 +1,5 @@
 import Foundation
 
-/// What Wield read at a step's target right before the step.
-public struct StepTarget: Sendable, Equatable {
-    /// Where the target sits, as far as Wield could read it.
-    public enum Place: Sendable, Equatable {
-        /// Wield found no element there, or could not read its frame, or could not walk up
-        /// from it to its window. Wield cannot tell what the step acts on.
-        case unread
-        /// Wield walked up from the element to its window and passed no web area.
-        case native
-        /// The element or one of its parents is a web area (`AXWebArea`): a page in a browser,
-        /// a web view, or an Electron window. The page can read a field there on every input
-        /// event. `page` is the address of the nearest web area's page, from `page(from:)`, nil
-        /// when Wield could not read it. A frame with its own web area is its own page.
-        case web(page: String?)
-    }
-
-    public let appPID: Int32
-    public let appName: String
-    public let bundleIdentifier: String?
-    var shownAppName: String { TextFlattening.appName(appName) }
-    /// The nearest kind Wield knows within 3 parents of the element, nil for none.
-    public let kind: PointControl.Kind?
-    /// The label the card names: the first of `labels`, as the scan reads it.
-    public let label: String?
-    /// Every label source Wield read, in order, none of them blank: for a control that takes no
-    /// text, its value, title, description, and first child text. The gate judges each one.
-    public let labels: [String]
-    public let isSecure: Bool
-    /// The element or one of its 3 nearest parents is editable and holds a string value or
-    /// a selection.
-    public let takesText: Bool
-    /// The control's frame when `kind` is set, else the hit element's. Nil with no element.
-    public let frame: CGRect?
-    /// `unread` whenever `frame` is nil.
-    public let place: Place
-
-    /// A page's address with no fragment, so a jump to an anchor stays on the same page.
-    public static func page(from url: URL) -> String {
-        String(url.absoluteString.prefix { $0 != "#" })
-    }
-
-    public init(
-        appPID: Int32,
-        appName: String,
-        bundleIdentifier: String? = nil,
-        kind: PointControl.Kind?,
-        label: String?,
-        labels: [String]? = nil,
-        isSecure: Bool,
-        takesText: Bool,
-        frame: CGRect?,
-        place: Place
-    ) {
-        self.appPID = appPID
-        self.appName = appName
-        self.bundleIdentifier = bundleIdentifier
-        self.kind = kind
-        self.label = label
-        self.labels = (labels ?? [label].compactMap { $0 }).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        self.isSecure = isSecure
-        self.takesText = takesText
-        self.frame = frame
-        self.place = frame == nil ? .unread : place
-    }
-
-    /// A target in an app where Wield found no element it could read.
-    public static func unread(appPID: Int32, appName: String) -> StepTarget {
-        StepTarget(appPID: appPID, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false, frame: nil, place: .unread)
-    }
-
-    /// True when `second`, read after the pointer arrived, is this target. A hover style can
-    /// move or resize an element's box, so when `sameElement` says the point still hits the
-    /// element read first, the frame may differ. Every other field must be equal.
-    public func matchesAfterPointerArrived(_ second: StepTarget, sameElement: Bool) -> Bool {
-        if self == second { return true }
-        guard sameElement, (frame == nil) == (second.frame == nil) else { return false }
-        return appPID == second.appPID && appName == second.appName && bundleIdentifier == second.bundleIdentifier && kind == second.kind && label == second.label
-            && labels == second.labels && isSecure == second.isSecure && takesText == second.takesText && place == second.place
-    }
-
-    /// True when `focused`, the field that has the keyboard after a typeAt's click, is this
-    /// field. Even the same element can change to a password field after a click.
-    /// Another text field at the point, such as one a page script focused on the click, is not.
-    public func isJudgedField(_ focused: StepTarget?, sameElement: Bool) -> Bool {
-        guard !isSecure, let focused else { return false }
-        return matchesAfterPointerArrived(focused, sameElement: sameElement)
-    }
-
-    /// True when a typeAt at `point`, whose target the gate read as this, may type into
-    /// `focused`, the field that has the keyboard after its click. A target that takes text
-    /// keeps `isJudgedField`. A target that does not reached the click only through Approve on
-    /// the ask that Wield cannot tell the point is a text field, so the click can open a field
-    /// there: `focused` must hold the point, be in the same app and place, take text, and not
-    /// be a password field. In a web area the place is the page. A place Wield could not read,
-    /// and a page that `StepRisk.approvable` cannot name, never match, since Wield cannot tell
-    /// that the field is in the same one.
-    public func typeAtMayType(into focused: StepTarget?, sameElement: Bool, at point: CGPoint) -> Bool {
-        guard !isSecure else { return false }
-        if takesText { return isJudgedField(focused, sameElement: sameElement) }
-        guard let focused, focused.takesText, !focused.isSecure, focused.frame?.contains(point) == true else { return false }
-        if place == .unread { return false }
-        if case let .web(page) = place, StepRisk.approvable(page) == nil { return false }
-        return focused.appPID == appPID && focused.appName == appName && focused.bundleIdentifier == bundleIdentifier
-            && focused.place == place
-    }
-
-    /// Why `found`, read at this pressed control's centre, does not show this control, or nil
-    /// when it does. A press that falls back to a click posts only where it does. The read must
-    /// have found the scanned control itself, `sameControl`, so a control nested at the centre
-    /// stops the click whatever it reads as. Every field but the frame must equal this one's.
-    /// With the pointer at `pointerAt`, the frame must also keep that centre.
-    public func pressMismatch(_ found: StepTarget?, sameControl: Bool, pointerAt centre: CGPoint?) -> String? {
-        guard sameControl else { return "control" }
-        guard let found, matchesAfterPointerArrived(found, sameElement: true) else { return "fields" }
-        guard let centre else { return nil }
-        return found.frame.map { CGPoint(x: $0.midX, y: $0.midY) } == centre ? nil : "centre"
-    }
-
-    /// The field an approval of text into it names: a web target on a page whose address can
-    /// name the page. A `replace`, a `type`, and a `typeAt` into one field give the same field.
-    public var webField: WebField? {
-        guard !isSecure, case let .web(page) = place, let page = StepRisk.approvable(page), let frame else { return nil }
-        return WebField(appPID: appPID, page: page, frame: frame, kind: kind, label: label)
-    }
-}
-
-/// A web field the user approved text into in a task: its app, page, frame, kind, and label.
-public struct WebField: Sendable, Equatable {
-    public let appPID: Int32
-    public let page: String
-    public let frame: CGRect
-    public let kind: PointControl.Kind?
-    public let label: String?
-}
-
 /// Decides from Wield's own reading of a step's target, and the model's mark, whether the step
 /// runs, waits for the user, or is refused. Screen text can add an ask through the model and
 /// can never remove one.
@@ -164,87 +29,10 @@ public enum StepRisk {
     }
 
     /// One of Wield's own reasons to ask, before it is shown.
-    private struct Ask {
+    struct Ask {
         let reason: String
         var grant: Grant?
     }
-
-    /// One entry of the word list: a word, or a phrase of words in order. A label word matches
-    /// an entry word when it starts with it, or, for a `whole` entry, when it is that word, so
-    /// "Bid" asks and "Bidirectional" does not. `unlessNext` names the label words that, right
-    /// after the entry, make it a harmless label: "Sign in" signs nothing. With `afterPrefix`,
-    /// the label word where the match starts must start with "re" or "un", and the rest of it
-    /// must match the entry word, so "Repost" and "Unsend" match, and "Reply" and "Unread" match
-    /// nothing.
-    private struct Entry {
-        let parts: [Substring]
-        let whole: Bool
-        let unlessNext: Set<Substring>
-
-        static func prefix(_ phrase: String) -> Entry {
-            Entry(parts: phrase.split(separator: " "), whole: false, unlessNext: [])
-        }
-
-        static func word(_ word: String, unlessNext: Set<Substring> = []) -> Entry {
-            Entry(parts: [Substring(word)], whole: true, unlessNext: unlessNext)
-        }
-
-        var text: String { parts.joined(separator: " ") }
-
-        func matches(_ words: [Substring], at start: Int, afterPrefix: Bool) -> Bool {
-            let end = start + parts.count
-            guard end <= words.count else { return false }
-            var labelWords = Array(words[start..<end])
-            if afterPrefix {
-                guard let first = labelWords.first, first.count > 2, first.hasPrefix("re") || first.hasPrefix("un") else { return false }
-                labelWords[0] = first.dropFirst(2)
-            }
-            let partsMatch = zip(labelWords, parts).allSatisfy { word, part in whole ? word == part : word.hasPrefix(part) }
-            return partsMatch && !(end < words.count && unlessNext.contains(words[end]))
-        }
-    }
-
-    /// Apostrophes, Unicode format characters, and accents are dropped from a label first, so
-    /// "Don't Save" reads as "dont save", a zero-width space cannot split "Send" in two, and a
-    /// combining accent cannot hide it.
-    private static let outcomes: [(outcome: String, entries: [Entry])] = [
-        (
-            "send or submit something",
-            ["send", "submit", "post", "publish", "share", "merge", "upload"].map(Entry.prefix)
-                + ["report", "forward", "tweet", "deploy", "promote"].map { .word($0) }
-        ),
-        ("delete something",
-         ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace", "overwrite", "reset", "revert",
-          "restore", "wipe", "destroy", "purge", "terminate", "roll back", "rollback"]
-             .map(Entry.prefix)),
-        ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"].map(Entry.prefix)),
-        ("trade or move money", [.prefix("sell"), .prefix("withdraw"), .word("trade"), .word("bid")]),
-        (
-            "decide or sign something for you",
-            [.prefix("approve"), .prefix("reject"), .prefix("decline"), .word("sign", unlessNext: ["in", "into", "out"])]
-        ),
-        ("book or reserve something", [.prefix("reserve"), .word("book")]),
-        ("call someone or join something", [.word("call"), .word("join")]),
-        ("change who can see or use something", [.word("public"), .prefix("make private"), .word("grant"), .prefix("invite"), .prefix("revoke")]),
-        (
-            "change your Mac or an account",
-            [.prefix("unsubscribe"), .prefix("cancel subscription"), .prefix("shut down"), .prefix("restart"), .prefix("install"),
-             .prefix("uninstall"), .prefix("log out"), .prefix("logout"),
-             .prefix("log off"), .prefix("logoff"), .prefix("sign out"), .prefix("signout"), .word("disconnect"),
-             .prefix("deactivate"), .prefix("close account"), .word("leave")]
-        ),
-    ]
-
-    /// Words that agree to something without saying what. They name the outcome only when no
-    /// word in `outcomes` does, so "Yes, delete it" can delete something.
-    private static let confirmations: [(outcome: String, entries: [Entry])] = [
-        ("confirm something",
-         ["confirm", "authorize", "authorise", "ok", "yes", "allow", "accept", "agree", "proceed", "execute", "finalize"].map(Entry.prefix)
-            + ["continue", "next", "done"].map { Entry.word($0) }),
-    ]
-
-    /// The words and phrases that make a labeled control's click ask.
-    public static let words: [String] = (outcomes + confirmations).flatMap { $0.entries.map(\.text) }
 
     static let unknownEffect = "Wield cannot tell what this does."
 
@@ -355,7 +143,7 @@ public enum StepRisk {
     }
 
     /// The positive rule's ask when Wield could not read what the step acts on.
-    private static func unreadReason(for step: ActionStep, target: StepTarget?) -> String {
+    static func unreadReason(for step: ActionStep, target: StepTarget?) -> String {
         let app = target.map { " in \($0.shownAppName)" } ?? ""
         switch step {
         case let .click(point), let .typeAt(_, point), let .scroll(point, _):
@@ -376,67 +164,6 @@ public enum StepRisk {
     private static func otherAppTextAsk(for step: ActionStep, target: StepTarget?, pointedPID: Int32?) -> Ask? {
         guard let text = step.enteredText, let target, target.appPID != pointedPID else { return nil }
         return Ask(reason: "\(target.shownAppName) is not the app you pointed at, and it can read \"\(shown(text))\" as soon as Wield enters it.")
-    }
-
-    /// The positive rule, after every other rule: a step that acts runs only at a target Wield
-    /// read and placed, outside any web area or on a page or in a field the user approved.
-    private static func placeAsk(
-        for step: ActionStep, target: StepTarget?, approvedWebFields: [WebField], approvedPages: Set<String>
-    ) -> Ask? {
-        guard let target, target.place != .unread else { return Ask(reason: unreadReason(for: step, target: target)) }
-        guard case let .web(page) = target.place else { return nil }
-        switch step {
-        case .openApp, .focusApp, .menu, .windowLayout, .annotate, .look: return nil
-        case .click, .press, .scroll, .key: return pageAsk(page: page, approvedPages: approvedPages)
-        case let .replace(text), let .type(text, _), let .typeAt(text, _): return fieldAsk(text: text, target: target, approvedWebFields: approvedWebFields)
-        }
-    }
-
-    /// Rule 5a for web fields: a web page reads a field on every input event, so the first
-    /// step in a task that enters text into a web field asks. Only Approve on this ask lets
-    /// later text into that field run. A field on a page whose address Wield cannot name is
-    /// never approved.
-    private static func fieldAsk(text: String, target: StepTarget, approvedWebFields: [WebField]) -> Ask? {
-        let reason = "The field is in a web page, and the page can read \"\(shown(text))\" as soon as Wield enters it."
-        guard let field = target.webField else { return Ask(reason: "\(reason) \(onlyThisStep)") }
-        if approvedWebFields.contains(field) { return nil }
-        return Ask(reason: reason, grant: .field(field))
-    }
-
-    static let fieldGrant = "Approve also covers later text into this field for up to 10 steps or 5 minutes."
-
-    private static func shown(_ text: String) -> String {
-        TextFlattening.snippet(text, limit: PointControl.labelLimit)
-    }
-
-    /// Rule 7: a web page sees each click, scroll, and key on it, and can learn from them what
-    /// the model sees. So in a task, the first such step on each page asks, and only Approve
-    /// on this ask lets later ones on the page run. A page whose address Wield cannot read is
-    /// never approved, so each step there asks.
-    private static func pageAsk(page: String?, approvedPages: Set<String>) -> Ask? {
-        guard let page = approvable(page) else {
-            return Ask(reason: "Wield cannot read this web page's address, and \(pageSees) \(onlyThisStep)")
-        }
-        if approvedPages.contains(page) { return nil }
-        let named = URL(string: page)?.host().map { "The web page at \(shownHost($0))" }
-        return Ask(reason: "\(named ?? "This web page") can see each click, scroll, and key.", grant: .page(page))
-    }
-
-    /// A host cut to `PointControl.labelLimit` characters from its start, because its end names
-    /// the site that owns it: "accounts.google.com.example" belongs to example.
-    static func shownHost(_ host: String) -> String {
-        guard host.count > PointControl.labelLimit else { return host }
-        return "\u{2026}" + host.suffix(PointControl.labelLimit - 1)
-    }
-
-    private static let pageSees = "the page can see each click, scroll, and key."
-    static let pageGrant = "Approve lets Wield click, scroll, and press keys on this page for up to 10 steps or 5 minutes."
-
-    /// The page an approval can name: an address with a scheme other than `about`. Every
-    /// `about:blank` and `about:srcdoc` frame has the same address, whatever page holds it.
-    static func approvable(_ page: String?) -> String? {
-        guard let page, let scheme = URL(string: page)?.scheme, scheme.lowercased() != "about" else { return nil }
-        return page
     }
 
     /// Rule 5b: the model's screenshot shows only the windows of the app the user pointed at.
@@ -520,28 +247,5 @@ public enum StepRisk {
             return Ask(reason: "An earlier step in this task can change a form, so clicking this \(kind.noun) can submit it.")
         }
         return nil
-    }
-
-    private static func outcome(of label: String) -> String? {
-        var kept = String.UnicodeScalarView()
-        // Decomposed first, so an accent written as one letter is dropped too.
-        kept.append(contentsOf: label.decomposedStringWithCanonicalMapping.unicodeScalars.filter {
-            $0.properties.generalCategory != .format && $0.properties.generalCategory != .nonspacingMark
-        })
-        let labelWords = String(kept).lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split { !$0.isLetter && !$0.isNumber }
-        // The first listed word in the label names the outcome, so "Delete post" can delete and
-        // "Upload replacement" can send. A word as written wins over one read after a prefix, so
-        // "Unsubscribe" is the entry "unsubscribe", not "subscribe" after "un".
-        func firstOutcome(in groups: [(outcome: String, entries: [Entry])]) -> String? {
-            for start in labelWords.indices {
-                for afterPrefix in [false, true] {
-                    if let group = groups.first(where: { group in
-                        group.entries.contains { $0.matches(labelWords, at: start, afterPrefix: afterPrefix) }
-                    }) { return group.outcome }
-                }
-            }
-            return nil
-        }
-        return firstOutcome(in: outcomes) ?? firstOutcome(in: confirmations)
     }
 }
