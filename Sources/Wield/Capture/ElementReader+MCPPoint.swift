@@ -43,7 +43,7 @@ extension ElementReader {
         guard (element(hit, kAXWindowAttribute) ?? hit) == view.window.element else { return nil }
         var node = hit
         var candidate: (AXUIElement, PointControl.Kind)?
-        for _ in 0..<32 {
+        for _ in 0..<100 {
             guard allowedApp(for: node, pid: pid) == app else { return nil }
             guard canReadText(node), let role = string(node, kAXRoleAttribute) else {
                 return protectedTarget(node, kind: nil, app: app)
@@ -61,23 +61,14 @@ extension ElementReader {
         return nil
     }
 
-    func recheck(_ target: ActTarget, step: ActionStep, view: MCPWindow) async -> Bool {
-        if let raw = target.description.label {
-            let label = TextFlattening.snippet(raw, limit: PointControl.labelLimit)
+    func recheck(_ target: ActTarget, step: ActionStep, view: MCPWindow, label: String?) async -> Bool {
+        if let label {
             guard let fresh = await mcpWindow(pid: view.capture.pid, bundle: view.bundle, title: nil, limit: 250),
-                  !fresh.cut, await sameWindow(view, fresh),
-                  fresh.controls.filter({ $0.label == label }).count <= 1 else { return false }
-            if case .press = step, !(await contains(target, in: fresh)) { return false }
-            if case .type(_, _?) = step, !(await contains(target, in: fresh)) { return false }
+                  !fresh.cut, await sameWindow(view, fresh) else { return false }
+            let matches = fresh.controls.filter { $0.label == label }
+            guard matches.count == 1, let live = fresh.capture.controls[matches[0].id],
+                  await onQueue({ CFEqual(live.element.element, target.element.element) }) else { return false }
         }
         return await mcpMatches(target, step: step, view: view)
-    }
-
-    private func contains(_ target: ActTarget, in view: MCPWindow) async -> Bool {
-        await onQueue {
-            view.capture.controls.values.contains {
-                $0.description == target.description && CFEqual($0.element.element, target.element.element)
-            }
-        }
     }
 }

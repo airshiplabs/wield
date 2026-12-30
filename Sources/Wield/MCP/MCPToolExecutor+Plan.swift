@@ -13,10 +13,10 @@ extension MCPToolExecutor {
         var id = args["id"] as? Int
         if let label = args["label"] as? String {
             let matches = view.controls.filter { $0.label == label }
-            guard matches.count == 1 else { return nil }
+            guard !view.cut, matches.count == 1 else { return nil }
             id = matches[0].id
         }
-        if let id, !view.capture.context.actions.canTarget(control: id) { return nil }
+        if let id, !view.capture.registered(id) { return nil }
         switch call.tool {
         case .clickPoint:
             guard let x = args["x"] as? NSNumber, let y = args["y"] as? NSNumber else { return nil }

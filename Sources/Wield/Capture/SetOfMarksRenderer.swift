@@ -11,6 +11,7 @@ enum SetOfMarksRenderer {
         let font = CTFontCreateWithName("Helvetica-Bold" as CFString, 14, nil)
         let white = CGColor(gray: 1, alpha: 1)
         let black = CGColor(gray: 0, alpha: 1)
+        var occupied = window.masks
         for control in controls where !control.point.isSecure {
             let label = NSAttributedString(string: "[\(control.point.id)]", attributes: [
                 .font: font, .foregroundColor: white,
@@ -19,8 +20,13 @@ enum SetOfMarksRenderer {
             let width = ceil(CTLineGetTypographicBounds(line, nil, nil, nil)) + 8
             let x = min(size.width - width, floor(control.rect.minX * size.width))
             let y = min(size.height - 20, floor(control.rect.minY * size.height))
-            let badge = CGRect(x: x, y: y, width: width, height: 20)
-            guard size.contains(badge), !window.masks.contains(where: badge.intersects) else { continue }
+            let anchor = CGRect(x: x, y: y, width: width, height: 20)
+            // Keep the same horizontal anchor when adjacent controls are narrower than their badges.
+            let candidates = [anchor, anchor.offsetBy(dx: 0, dy: 21), anchor.offsetBy(dx: 0, dy: -21)]
+            guard let badge = candidates.first(where: { box in
+                size.contains(box) && !occupied.contains(where: box.intersects)
+            }) else { continue }
+            occupied.append(badge)
             let box = ScreenGeometry.flipped(badge, primaryScreenHeight: size.height)
             context.setFillColor(white)
             context.fill(box)

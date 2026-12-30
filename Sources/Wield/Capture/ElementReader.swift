@@ -498,6 +498,12 @@ struct ActCapture: Sendable {
     let app: NSRunningApplication
     fileprivate let edit: EditTarget?
     let controls: [Int: ActTarget]
+    let isMCP: Bool
+
+    func registered(_ id: Int) -> Bool {
+        if isMCP { return controls[id]?.description.label != nil }
+        return context.actions.canTarget(control: id)
+    }
 }
 
 struct ActTarget: Sendable {
@@ -551,7 +557,7 @@ extension ElementReader {
         let scan = scanControls(from: root, app: app)
         guard canReadText(root), edit.map({ canReadText($0.element.element) }) ?? true else { return nil }
         context.actions = .element(text: editable, controls: scan.controls, listCut: scan.cut)
-        return ActCapture(context: context, pid: target.pid, app: app, edit: edit, controls: scan.targets)
+        return ActCapture(context: context, pid: target.pid, app: app, edit: edit, controls: scan.targets, isMCP: false)
     }
 
     func allowedApp(for node: AXUIElement, pid: pid_t) -> NSRunningApplication? {
@@ -893,7 +899,7 @@ extension ElementReader {
             guard let edit = capture.edit else { return nil }
             node = edit.element.element
         case let .press(id), let .type(_, id?):
-            guard capture.context.actions.canTarget(control: id), let saved = capture.controls[id] else { return nil }
+            guard capture.registered(id), let saved = capture.controls[id] else { return nil }
             node = saved.element.element
             scanned = saved.description
         case .key, .type(_, nil):
@@ -1114,9 +1120,10 @@ extension ElementReader {
             let scan = self.scanControls(from: window, app: app, limit: limit)
             let context = PointContext(appName: name, windowTitle: actual,
                 actions: .element(text: .readOnly, controls: scan.controls, listCut: scan.cut))
-            let capture = ActCapture(context: context, pid: pid, app: app, edit: nil, controls: scan.targets)
+            let capture = ActCapture(context: context, pid: pid, app: app, edit: nil, controls: scan.targets, isMCP: true)
             let view = MCPWindow(capture: capture, bundle: bundle, bounds: bounds,
-                                 controls: scan.controls, cut: scan.cut, window: AXElementBox(element: window))
+                                 controls: scan.controls, cut: scan.cut, window: AXElementBox(element: window),
+                                 needsOCR: !scan.cut && self.sparseContent(scan.targets))
             return self.current(view) ? view : nil
         }
     }

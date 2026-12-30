@@ -10,6 +10,7 @@ struct MCPWindow: Sendable {
     let controls: [PointControl]
     let cut: Bool
     let window: AXElementBox
+    let needsOCR: Bool
 }
 
 extension ElementReader {
@@ -60,7 +61,7 @@ extension MCPWindow {
     func result(ocr: [OCRMerge.Token]?) -> MCPResult {
         let elements: [[String: Any]] = controls.map {
             ["id": $0.id, "kind": $0.kind.rawValue, "label": $0.label ?? "", "isSecure": $0.isSecure,
-             "registered": capture.context.actions.canTarget(control: $0.id)]
+             "registered": capture.registered($0.id)]
         }
         var data: [String: Any] = ["app": bundle, "window": capture.context.windowTitle ?? "",
             "bounds": [bounds.minX, bounds.minY, bounds.width, bounds.height], "elements": elements, "truncated": cut]
@@ -76,6 +77,20 @@ extension MCPWindow {
 }
 
 extension ElementReader {
+    /// Only count non-secure content controls. Even an empty document has window buttons.
+    func sparseContent(_ targets: [Int: ActTarget]) -> Bool {
+        let chrome = [kAXCloseButtonSubrole, kAXMinimizeButtonSubrole, kAXZoomButtonSubrole,
+                      kAXFullScreenButtonSubrole, kAXToolbarButtonSubrole]
+        var count = 0
+        for target in targets.values {
+            if target.description.kind == .button,
+               let subrole = string(target.element.element, kAXSubroleAttribute), chrome.contains(subrole) { continue }
+            count += 1
+            if count == 3 { return false }
+        }
+        return true
+    }
+
     func mcpScan(_ view: MCPWindow) async -> WindowScan? {
         await onQueue {
             guard self.current(view), let scan = self.scanWindow(), scan.pid == view.capture.pid,

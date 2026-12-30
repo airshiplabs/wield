@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import select
 import shutil
 import signal
 import socket
@@ -17,20 +16,11 @@ import time
 import uuid
 
 import harness
+from mcp_client import CLI, INITIALIZE, Client, request
 
 
 APP = "com.airshiplabs.wield.fixture"
 ROOT = Path.home() / "Library/Application Support/Wield"
-CLI = [harness.WIELD_BINARY, "--mcp"]
-INITIALIZE = {"protocolVersion": "2025-06-18", "capabilities": {},
-              "clientInfo": {"name": "verify", "version": "1"}}
-
-
-def request(method, params=None, number=1):
-    message = {"jsonrpc": "2.0", "method": method, "params": params or {}}
-    if number is not None:
-        message["id"] = number
-    return json.dumps(message).encode() + b"\n"
 
 
 def check(evidence, label, ok):
@@ -41,61 +31,6 @@ def check(evidence, label, ok):
 def private(path, content):
     with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
         f.write(content)
-
-
-class Client:
-    def __init__(self, env):
-        self.env = env
-        self.number = 0
-
-    def __enter__(self):
-        self.process = subprocess.Popen(CLI, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        return self
-
-    def __exit__(self, *_):
-        self.process.stdin.close()
-        try:
-            self.process.wait(timeout=3)
-        finally:
-            if self.process.poll() is None:
-                self.process.kill()
-                self.process.wait()
-        if self.process.stdout.read() or self.process.returncode:
-            raise harness.Failure("Unexpected CLI output or exit status")
-
-    def send(self, method, params=None):
-        self.number += 1
-        self.process.stdin.write(request(method, params, self.number))
-        self.process.stdin.flush()
-
-    def reply(self):
-        if not select.select([self.process.stdout], [], [], 8)[0]:
-            raise harness.Failure("No response")
-        response = json.loads(self.process.stdout.readline())
-        if (response.get("id") != self.number or response.get("jsonrpc") != "2.0"
-                or ("error" in response) == ("result" in response)):
-            raise harness.Failure("Invalid JSON-RPC response")
-        return response
-
-    def rpc(self, method, **params):
-        self.send(method, params)
-        return self.reply()["result"]
-
-    def initialize(self):
-        self.rpc("initialize", **INITIALIZE)
-        self.process.stdin.write(request("notifications/initialized", number=None))
-        self.rpc("ping")
-
-    def tool(self, name, **args):
-        return self.rpc("tools/call", name=name, arguments=args)
-
-    def look(self, **args):
-        result = self.tool("look", **args)
-        if result["isError"]:
-            raise harness.Failure("look failed")
-        text = result["content"][0]["text"]
-        body = text.split("<pointed_content>")[1].split("</pointed_content>")[0]
-        return json.loads(body)
 
 
 def dropped(path, data):
@@ -125,7 +60,7 @@ def check_visual(e, reader, env, directory, frames):
         denied.unlink()
     check(e, "OCR policy", "ocr" not in window and "ocr" not in reader.look()
           and "forest" in json.dumps(reader.look(ocr="always")["ocr"]).lower()
-          and "forest" in json.dumps(reader.look(max_elements=1)["ocr"]).lower())
+          and "ocr" not in reader.look(max_elements=1))
     reader.look()
     images = []
     for marked in (False, True):
@@ -159,6 +94,13 @@ def check_visual(e, reader, env, directory, frames):
         check(e, "blank point stops approved session", error(blank, "requiring approval"))
         client.look()
         check(e, "blank point needs hardware", error(client.tool("click_point", **point("canvas")), "Physical approval"))
+        client.look()
+        ordinary = directory / "allow-ordinary"
+        ordinary.touch()
+        named = client.tool("click_point", **point("button"))
+        check(e, "named point consumes ordinary approval and headless mode blocks posting",
+              not ordinary.exists() and error(named, "Step unconfirmed")
+              and harness.read_json(frames)["buttonPresses"] == 0)
         client.look()
         matches = client.tool("menu", query="marker")
         check(e, "ambiguous menu paths", error(matches, "Tools > First Marker")
@@ -196,6 +138,20 @@ def check_drift(e, env, directory, frames):
         ids = [str(c["id"]) for c in client.look()["elements"] if c["label"] == "Show details"]
         check(e, "ambiguous label lists both IDs", len(ids) == 2 and
               error(client.tool("click", label="Show details"), "Matching control IDs: " + ", ".join(ids)))
+
+        controls = client.look()["elements"]
+        checkbox = next(c for c in controls if c["kind"] == "checkBox" and c["label"] == "Show details")
+        (directory / "allow-once").touch()
+        answer = client.tool("click", id=checkbox["id"])
+        check(e, "explicit ID selects only the requested duplicate", checkbox["registered"]
+              and not answer["isError"] and not harness.read_json(frames)["details"])
+
+        os.kill(harness.read_json(frames)["pid"], signal.SIGUSR1)
+        harness.wait_for("canvas only", lambda: harness.read_json(frames)["canvasOnly"], timeout=3)
+        sparse = client.look()
+        check(e, "title bar buttons do not suppress automatic OCR", not sparse["truncated"]
+              and len([c for c in sparse["elements"] if c["kind"] == "button"]) >= 3
+              and "forest" in json.dumps(sparse.get("ocr", [])).lower())
 
 
 def check_grants(e, env, frames, directory, click, button, field):

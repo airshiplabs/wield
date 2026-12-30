@@ -191,6 +191,14 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         signal(SIGUSR1, SIG_IGN)
         secureSignal.setEventHandler { [weak self] in
             guard let self else { return }
+            if self.mcp && self.changing.accessibilitySubrole() == .secureTextField {
+                for control in [self.button, self.details, self.choice, self.plain, self.subject, self.scroll] as [NSView] {
+                    control.isHidden = true
+                }
+                self.saveFixtureImage()
+                self.writeFrames()
+                return
+            }
             self.changing.setAccessibilitySubrole(.secureTextField)
             if self.mcp { self.button.title = self.details.title }
             self.writeFrames()
@@ -213,17 +221,21 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
         DispatchQueue.main.async {
-            if self.mcp && self.headless {
-                // Render the fixture's own window, including its title bar, without reading the screen.
-                guard let frame = self.window.contentView?.superview,
-                      let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { fatalError() }
-                frame.cacheDisplay(in: frame.bounds, to: bitmap)
-                guard let data = bitmap.representation(using: .png, properties: [:]) else { fatalError() }
-                do {
-                    try data.write(to: self.framesURL.deletingPathExtension().appendingPathExtension("png"), options: .atomic)
-                } catch { fatalError("Could not save the fixture image: \(error)") }
-            }
+            self.saveFixtureImage()
             self.writeFrames()
+        }
+    }
+
+    private func saveFixtureImage() {
+        if self.mcp && self.headless {
+            // Render the fixture's own window, including its title bar, without reading the screen.
+            guard let frame = self.window.contentView?.superview,
+                  let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { fatalError() }
+            frame.cacheDisplay(in: frame.bounds, to: bitmap)
+            guard let data = bitmap.representation(using: .png, properties: [:]) else { fatalError() }
+            do {
+                try data.write(to: self.framesURL.deletingPathExtension().appendingPathExtension("png"), options: .atomic)
+            } catch { fatalError("Could not save the fixture image: \(error)") }
         }
     }
 
@@ -277,6 +289,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "subject": subject.stringValue,
             "choice": choice.titleOfSelectedItem ?? "",
             "details": details.state == .on,
+            "canvasOnly": button.isHidden,
             "secure": changing.accessibilitySubrole() == .secureTextField,
             "canvas": element(screenFrame(of: canvas), text: ""),
         ]

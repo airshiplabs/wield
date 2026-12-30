@@ -184,7 +184,7 @@ import WieldCore
         }
         let mode = call.arguments["ocr"] as? String ?? "auto"
         var tokens: [OCRMerge.Token]?
-        if mode == "always" || (mode == "auto" && window.controls.filter({ !$0.isSecure }).count < 3 && screenRecording) {
+        if mode == "always" || (mode == "auto" && window.needsOCR && screenRecording) {
             guard screenRecording else { return denied(call, "Screen Recording permission required", bundle: bundle) }
             tokens = await recognize(window)
             if mode == "always", tokens == nil { return denied(call, "OCR unavailable", bundle: bundle) }
@@ -211,7 +211,8 @@ import WieldCore
         if let reason = budget.consume(agent, now: Self.now) { return stop(reason) }
         if batch && paused { return stop("Paused by user input") }
         if call.tool == .menu { return await menu(call, view: view, batch: batch) }
-        if let label = call.arguments["label"] as? String {
+        let label = call.arguments["label"] as? String
+        if let label {
             let ids = view.controls.filter { $0.label == label }.map { String($0.id) }
             if ids.count > 1 { return stop("Ambiguous label. Matching control IDs: " + ids.joined(separator: ", ")) }
         }
@@ -235,6 +236,12 @@ import WieldCore
             if desc.kind == nil || desc.labels.isEmpty || desc.place == .unread {
                 decisions.append(.ask(reason: "Wield cannot identify a named control here."))
             }
+        }
+        if let id = plan.control, !view.capture.context.actions.canTarget(control: id) {
+            // A duplicated label or incomplete list cannot identify an ordinary session step.
+            action += " [\(id)]"
+            if let frame = desc.frame { action += String(format: " at %.0f, %.0f", frame.minX, frame.minY) }
+            decisions.append(.ask(reason: "Confirm this control once."))
         }
         if case let .select(option) = plan.mutation {
             guard desc.kind == .popUpButton else { return stop("Expected a pop-up button") }
@@ -275,7 +282,7 @@ import WieldCore
             guard !batch else { return stop("Batch stopped before a step requiring approval") }
             grant = nil
             guard await ask(view, action: action, session: !risky) else { return stop("Physical approval required") }
-            guard await reader.recheck(target, step: plan.step, view: view),
+            guard await reader.recheck(target, step: plan.step, view: view, label: label),
                   front?.processIdentifier == pid else { return stop("Target changed during approval") }
             paused = false
             if !risky {
@@ -283,7 +290,7 @@ import WieldCore
                 _ = grant?.use(pid: pid, now: Self.now)
             }
         }
-        if approved, call.arguments["label"] != nil, !(await reader.recheck(target, step: plan.step, view: view)) {
+        if approved, label != nil, !(await reader.recheck(target, step: plan.step, view: view, label: label)) {
             return stop("Target changed during approval")
         }
         if submit, let reason = budget.consume(agent, now: Self.now) { return stop(reason) }

@@ -35,10 +35,13 @@ enum GroundingProbe {
         }
         let mark = WindowScan.Control(point: .init(id: 1, kind: .button, label: "Example"),
                                       rect: CGRect(x: 0.5, y: 0.5, width: 0.1, height: 0.1))
+        let adjacent = WindowScan.Control(point: .init(id: 2, kind: .button, label: "Adjacent"),
+                                          rect: CGRect(x: 0.52, y: 0.5, width: 0.1, height: 0.1))
         guard let raw = context.makeImage(),
               let safe = Screenshotter.maskFixture(raw, bounds: bounds, secureRects: [field]),
-              let picture = SetOfMarksRenderer.picture(safe, controls: [mark]),
+              let picture = SetOfMarksRenderer.picture(safe, controls: [mark, adjacent]),
               let bitmap = NSBitmapImageRep(data: picture.png),
+              let second = bitmap.colorAt(x: 418, y: 223)?.usingColorSpace(.deviceRGB),
               let ink = bitmap.colorAt(x: 402, y: 202)?.usingColorSpace(.deviceRGB) else { return [:] }
         let tokens = try VisionTextReader.read(safe, controls: [mark], policy: .automatic)
         let text = tokens.map(\.text).joined(separator: " ").lowercased()
@@ -49,7 +52,7 @@ enum GroundingProbe {
         return [
             "fallback": fallback == "Fixture Button" && placeholder == "Example",
             "masked": masked(picture, field: field),
-            "badge": ink.redComponent < 0.1 && ink.alphaComponent == 1,
+            "badge": ink.redComponent < 0.1 && ink.alphaComponent == 1 && second.redComponent < 0.1,
             "recognized": text.contains("forest trail") && !text.contains("hidden") && !text.contains("sample"),
             "overlap": tokens.allSatisfy { !safe.normalizedMasks.contains(where: $0.rect.intersects) },
         ]
