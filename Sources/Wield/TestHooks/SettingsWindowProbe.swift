@@ -1,5 +1,6 @@
 #if WIELD_TEST_HOOKS
 import AppKit
+import CoreImage
 import Vision
 @preconcurrency import ScreenCaptureKit
 
@@ -68,7 +69,14 @@ import Vision
         if !saveRows {
             request.regionOfInterest = CGRect(x: 0, y: boundary, width: 1, height: 1 - boundary)
         }
-        try VNImageRequestHandler(url: url).perform([request])
+        // Read small permission indicators at Retina scale on 1x displays.
+        if saveRows, state.settingsTab == "General", window.backingScaleFactor == 1,
+           let source = CIImage(contentsOf: url) {
+            let image = source.transformed(by: CGAffineTransform(scaleX: 2, y: 2))
+            try VNImageRequestHandler(ciImage: image).perform([request])
+        } else {
+            try VNImageRequestHandler(url: url).perform([request])
+        }
         // Vision reports boxes relative to the region when we request only the toolbar.
         let labels = request.results?.compactMap { observation -> String? in
             guard !saveRows || observation.boundingBox.midY > boundary else { return nil }

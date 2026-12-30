@@ -292,6 +292,8 @@ def run(e):
                 for tab in tabs:
                     rows[tab] = harness.read_json(root / (tab + ".png.json"))
                     shutil.copyfile(root / (tab + ".png"), e.picture_path(tab))
+                # Keep the normalized Vision positions with the General screenshot for F03.
+                shutil.copyfile(root / "General.png.json", e.directory / "General.png.json")
                 if not headless:
                     dark_toolbar(e, root, result)
                 rendered = {t for t in tabs if result[t] and tabs[t] in [text for text, _ in rows[t]]}

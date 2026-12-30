@@ -16,7 +16,8 @@ def headless_ui(evidence, name, checks, flag="--verify-voice-ui"):
     run = subprocess.run(
         [harness.WIELD_BINARY, flag, name],
         env={**os.environ, "WIELD_VERIFY_HEADLESS": "0", "WIELD_VERIFY_DIR": str(directory)},
-        capture_output=True, text=True, timeout=20,
+        # Settings now performs 14 separate Vision requests in this process.
+        capture_output=True, text=True, timeout=40 if name == "agents_settings" else 20,
     )
     if not evidence.check(name, "the headless UI probe finished", run.returncode == 0, 0, run.returncode):
         return
