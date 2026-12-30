@@ -47,6 +47,8 @@ final class AppState {
         didSet { Profile.defaults.set(defaultInputMode.rawValue, forKey: Self.inputModeDefaultsKey) }
     }
 
+    var settingsTab = "General"
+    let activity: ActivityController
     let voice: VoicePreferences
 
     func setVoiceShortcut(_ shortcut: KeyCombo?) {
@@ -61,7 +63,8 @@ final class AppState {
     @ObservationIgnored var onHotKeyChange: (() -> Void)?
     @ObservationIgnored private let store: ConnectionStore
 
-    init(voice: VoicePreferences = VoicePreferences()) {
+    init(voice: VoicePreferences = VoicePreferences(), activity: ActivityController = ActivityController()) {
+        self.activity = activity
         self.voice = voice
         store = ConnectionStore(fileURL: Profile.directory.appendingPathComponent("connections.json"))
         do {

@@ -19,6 +19,7 @@ final class ChatViewModel {
     var inputMode: InputMode
     var isListening = false
     var echoWarning: String?
+    let capture: ActivityCapture?
     let chip: ChatChip?
     let appState: AppState
 
@@ -31,7 +32,8 @@ final class ChatViewModel {
     @ObservationIgnored private var lastDictated = ""
 
     init(chip: ChatChip?, appState: AppState, contextTask: Task<PointContext?, Never>,
-         listener: SpeechListener = SpeechListener()) {
+         capture: ActivityCapture? = nil, listener: SpeechListener = SpeechListener()) {
+        self.capture = capture
         self.listener = listener
         self.chip = chip
         self.appState = appState
@@ -45,12 +47,14 @@ final class ChatViewModel {
 
     func send() {
         guard canSend else { return }
+        let token = appState.activity.token
         let connectionID = appState.settings.selected?.id
         let connection: any Connection
         do {
             connection = try appState.makeSelectedConnection()
         } catch {
             errorText = error.localizedDescription
+            capture?.finish(.failed, in: appState.activity, token: token)
             return
         }
         errorText = nil
@@ -84,6 +88,8 @@ final class ChatViewModel {
             }
             messages.removeAll { $0.id == reply.id && $0.text.isEmpty }
             isStreaming = false
+            capture?.finish(Task.isCancelled ? .cancelled : errorText == nil ? .completed : .failed,
+                            in: appState.activity, token: token)
         }
     }
 

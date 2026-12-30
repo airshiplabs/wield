@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 enum Profile {
@@ -12,13 +13,22 @@ enum Profile {
             .appendingPathComponent("Wield")
     }
 
-    static var defaults: UserDefaults {
+    static var defaultsDomain: String {
         #if WIELD_TEST_HOOKS
-        if verifyDirectory != nil, let isolated = UserDefaults(suiteName: "com.airshiplabs.wield.verify") {
-            return isolated
-        }
+        if verifyDirectory != nil { return "com.airshiplabs.wield.verify" }
         #endif
-        return .standard
+        if UserDefaults.standard.string(forKey: "SupportDirectory") != nil {
+            let hash = SHA256.hash(data: Data(directory.standardizedFileURL.path.utf8))
+            return "com.airshiplabs.wield.support." + hash.prefix(16).map { String(format: "%02x", $0) }.joined()
+        }
+        return Bundle.main.bundleIdentifier ?? Log.subsystem
+    }
+
+    static var defaults: UserDefaults {
+        let domain = defaultsDomain
+        if domain == Bundle.main.bundleIdentifier { return .standard }
+        guard let isolated = UserDefaults(suiteName: domain) else { preconditionFailure("Unavailable defaults suite") }
+        return isolated
     }
 
     static var keychainService: String {

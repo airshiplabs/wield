@@ -92,11 +92,12 @@ final class ChatPanelController {
         chip: ChatChip?,
         appState: AppState,
         contextTask: Task<PointContext?, Never>,
+        capture: ActivityCapture?,
         notice: String?,
         onOpenSettings: @escaping () -> Void
     ) {
         close()
-        let model = ChatViewModel(chip: chip, appState: appState, contextTask: contextTask)
+        let model = ChatViewModel(chip: chip, appState: appState, contextTask: contextTask, capture: capture)
         model.errorText = notice
         model.onClose = { [weak self] in self?.close() }
         model.onOpenSettings = onOpenSettings

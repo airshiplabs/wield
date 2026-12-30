@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var hooks = TestHooks(self)
     #endif
     private let chatPanel = ChatPanelController()
+    private let activityWindow = ActivityWindowController()
     private let settingsWindow = SettingsWindowController()
     private lazy var pointMode = PointModeController(reader: reader)
     private let about = AboutWindow()
@@ -46,8 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var askHotKeyToken: HotKeyCenter.Token?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        do { try MCPBridge.start(reader: reader) }
+        do { try MCPBridge.start(reader: reader, activity: appState.activity) }
         catch { Log.app.error("MCP: \(String(describing: error), privacy: .public)") }
+        appState.activity.reload()
         updater.start { [weak self] in self?.checkForUpdates() }
         appState.onUpdateChange = { [weak self] in
             guard let self else { return }
@@ -111,9 +113,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             chip: nil,
             appState: appState,
             contextTask: Task { nil },
+            capture: ActivityCapture(.askWithoutPointing),
             notice: nil,
             onOpenSettings: { [weak self] in self?.showSettings() }
         )
+    }
+
+    @objc func showActivity() {
+        voiceBar.stop()
+        pointMode.stop()
+        activityWindow.show(activity: appState.activity) { [weak self] in
+            guard let self else { return }
+            appState.settingsTab = "Activity"
+            showSettings()
+        }
     }
 
     @objc private func showSettings() {
@@ -126,12 +139,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let watch = Stopwatch("click-to-input")
         let reader = reader
         let frame = selection.topLeftFrame
+        let capture: ActivityCapture?
         let chip: ChatChip
         let contextTask: Task<PointContext?, Never>
         var notice: String?
 
         switch selection.source {
         case let .element(target):
+            capture = appState.activity.enabled ? ActivityCapture(.pointAsk, Task {
+                await reader.activityTarget(for: target)
+            }) : nil
             let app = NSRunningApplication(processIdentifier: target.pid)
             chip = ChatChip(icon: app?.icon, title: app?.localizedName ?? "App", snippet: target.snippet)
             contextTask = Task {
@@ -142,6 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return context
             }
         case let .region(ownerPID):
+            capture = appState.activity.enabled ? ActivityCapture(.pointRegion, Task {
+                await reader.activityTarget(forRegion: frame)
+            }) : nil
             let app = ownerPID.flatMap { NSRunningApplication(processIdentifier: $0) }
             let appName = app?.localizedName ?? "Screen"
             chip = ChatChip(icon: app?.icon, title: appName, snippet: "Selected area")
@@ -165,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             chip: chip,
             appState: appState,
             contextTask: contextTask,
+            capture: capture,
             notice: notice,
             onOpenSettings: { [weak self] in self?.showSettings() }
         )
@@ -254,6 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ask.target = self
         askMenuItem = ask
         voice.install(in: menu, item: item)
+        menu.addItem(withTitle: "Activity…", action: #selector(showActivity), keyEquivalent: "").target = self
         menu.addItem(.separator())
         addUpdateItems(to: menu)
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")

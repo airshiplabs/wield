@@ -37,6 +37,12 @@ extension AppDelegate.TestHooks {
         let name = try text("command")
         if name.hasPrefix("agents-") { return try agents.run(name, command) }
         switch name {
+        case "verify-activity-recording":
+            guard Headless.isOn, Profile.verifyDirectory != nil else { throw ControlError("Headless fixture only") }
+            let activity = appState.activity
+            if command["enable"] as? Bool == true { activity.enable() }
+            if command["enable"] as? Bool == false { activity.disableAndDelete() }
+            return ["enabled": activity.enabled, "busy": activity.busy, "pending": activity.pendingPurge]
         case "voice-press", "voice-release", "voice-transcript", "voice-state", "voice-lock":
             guard Headless.isOn else { throw ControlError("Headless voice only") }
             switch name {
