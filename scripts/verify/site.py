@@ -30,7 +30,7 @@ import harness
 
 SITE = harness.ROOT / "site"
 CHROME = os.environ.get("WIELD_CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-HEADLINE = "Ask about anything on your Mac."
+HEADLINE = "Wield any AI, in any app."
 BACKGROUND = {"light": "rgb(251, 247, 241)", "dark": "rgb(21, 18, 16)"}
 VIEWPORTS = {
     "desktop": {"width": 1280, "height": 800, "mobile": False},
