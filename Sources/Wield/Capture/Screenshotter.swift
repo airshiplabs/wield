@@ -9,65 +9,6 @@ enum Screenshotter {
     static func validWindowBounds(_ rect: CGRect) -> Bool {
         !rect.isEmpty && !rect.isInfinite && [rect.minX, rect.minY, rect.maxX, rect.maxY].allSatisfy(\.isFinite)
     }
-
-    static func capturePNG(ofTopLeftRect rect: CGRect) async -> Data? {
-        guard validWindowBounds(rect) else { return nil }
-        #if WIELD_TEST_HOOKS
-        if Headless.isOn { return nil }
-        #endif
-        guard CGPreflightScreenCaptureAccess() else { return nil }
-        do {
-            let content = try await SCShareableContent.excludingDesktopWindows(
-                false,
-                onScreenWindowsOnly: true
-            )
-            let display = content.displays.max { first, second in
-                area(first.frame.intersection(rect)) < area(second.frame.intersection(rect))
-            }
-            guard let display else { return nil }
-            let visible = rect.intersection(display.frame)
-            guard !visible.isEmpty else { return nil }
-
-            // Wield is left out as an app, not window by window: the panel's selection outline
-            // and the point-mode overlay can come on screen after this window list was read,
-            // and a window-by-window filter would then capture them.
-            let ownPID = ProcessInfo.processInfo.processIdentifier
-            guard let wield = content.applications.first(where: { $0.processID == ownPID }) else {
-                Log.app.error("screenshot failed: Wield is not in the list of apps to leave out")
-                return nil
-            }
-            let filter = SCContentFilter(
-                display: display,
-                excludingApplications: [wield],
-                exceptingWindows: content.windows.filter { window in
-                    window.owningApplication?.processID == ownPID
-                        && OwnWindows.isPointable(ownerPID: ownPID, ownPID: ownPID, layer: window.windowLayer)
-                }
-            )
-            let pixelsPerPoint = CGFloat(filter.pointPixelScale)
-            let longest = max(visible.width, visible.height) * pixelsPerPoint
-            let scale = pixelsPerPoint * min(1, longestSidePixels / longest)
-
-            let configuration = SCStreamConfiguration()
-            configuration.sourceRect = visible.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-            configuration.width = max(1, Int(visible.width * scale))
-            configuration.height = max(1, Int(visible.height * scale))
-            configuration.showsCursor = false
-
-            let image = try await SCScreenshotManager.captureImage(
-                contentFilter: filter,
-                configuration: configuration
-            )
-            return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        } catch {
-            Log.app.error("screenshot failed: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
-    }
-
-    private static func area(_ rect: CGRect) -> CGFloat {
-        rect.isNull ? 0 : rect.width * rect.height
-    }
 }
 
 /// Only the masking pass can construct the input to Vision and the badge renderer.
@@ -76,7 +17,7 @@ struct RedactedWindow: Sendable {
     let bounds: CGRect
     let masks: [CGRect] // top-left pixels
 
-    fileprivate init?(source: CGImage, bounds: CGRect, secureRects: [CGRect]) {
+    init?(source: CGImage, bounds: CGRect, secureRects: [CGRect]) {
         let width = source.width, height = source.height
         guard let context = Self.bitmap(width, height) else { return nil }
         let mapping = ScreenPicture(png: Data(), pixelWidth: width, pixelHeight: height,
@@ -133,6 +74,58 @@ extension Screenshotter {
               let raw = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config),
               raw.width == config.width, raw.height == config.height, await reader.stillCurrent(scan) else { return nil }
         return RedactedWindow(source: raw, bounds: scan.bounds, secureRects: secureRects)
+    }
+
+    static func pngCrop(_ window: RedactedWindow, to rect: CGRect) -> Data? {
+        let visible = rect.intersection(window.bounds)
+        guard Screenshotter.validWindowBounds(visible) else { return nil }
+        let mapping = ScreenPicture(png: Data(), pixelWidth: window.image.width, pixelHeight: window.image.height,
+                                    topLeftRect: window.bounds, coverage: .window)
+        guard let pixels = mapping.pixelRect(of: visible) else { return nil }
+        let width = max(1, Int(pixels.width.rounded(.up)))
+        let height = max(1, Int(pixels.height.rounded(.up)))
+        guard let image = drawCrop(window.image, topLeft: pixels, width: width, height: height) else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
+    /// Paint masked windows into `region`. Pixels outside those windows stay blank.
+    static func pngComposite(_ windows: [RedactedWindow], in region: CGRect) -> Data? {
+        guard validWindowBounds(region) else { return nil }
+        let longest = max(region.width, region.height)
+        let scale = min(1, longestSidePixels / longest)
+        let width = max(1, Int((region.width * scale).rounded(.up)))
+        let height = max(1, Int((region.height * scale).rounded(.up)))
+        guard let context = RedactedWindow.bitmap(width, height) else { return nil }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let mapping = ScreenPicture(png: Data(), pixelWidth: width, pixelHeight: height,
+                                    topLeftRect: region, coverage: .pointedArea)
+        for window in windows.reversed() {
+            let visible = window.bounds.intersection(region)
+            guard let dest = mapping.pixelRect(of: visible) else { continue }
+            let sourceMap = ScreenPicture(png: Data(), pixelWidth: window.image.width, pixelHeight: window.image.height,
+                                          topLeftRect: window.bounds, coverage: .window)
+            guard let source = sourceMap.pixelRect(of: visible),
+                  let cropped = drawCrop(window.image, topLeft: source,
+                                         width: max(1, Int(source.width.rounded(.up))),
+                                         height: max(1, Int(source.height.rounded(.up)))) else { continue }
+            context.draw(cropped, in: ScreenGeometry.flipped(dest, primaryScreenHeight: CGFloat(height)))
+        }
+        guard let image = context.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
+    /// Draw the top-left pixel rect of `image` into a new bitmap. CGContext origin is bottom-left.
+    private static func drawCrop(_ image: CGImage, topLeft pixels: CGRect, width: Int, height: Int) -> CGImage? {
+        guard let context = RedactedWindow.bitmap(width, height) else { return nil }
+        let drawRect = CGRect(
+            x: -pixels.minX,
+            y: pixels.maxY - CGFloat(image.height),
+            width: CGFloat(image.width),
+            height: CGFloat(image.height)
+        )
+        context.draw(image, in: drawRect)
+        return context.makeImage()
     }
 
     #if WIELD_TEST_HOOKS

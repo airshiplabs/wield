@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Point and region capture use the same masked window picture as Voice and MCP.
 - MCP session approval stays limited to the window that was approved.
 - Settings now uses a macOS toolbar, sizes the window for each pane and
   shows where to enter connection details and custom agent names.
