@@ -167,7 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !Permissions.screenRecordingGranted {
                 notice = "Screen Recording is off, so Wield cannot see this area. Turn it on in Settings."
             }
-            if PointCapture.regionNotice(windows: reader.listedWindows(intersecting: frame)) != nil {
+            if PointCapture.regionNotice(windows: reader.listedWindows(intersecting: frame),
+                                         unknownOwner: reader.regionHasUnknownOwner(intersecting: frame)) != nil {
                 notice = PointCapture.blockedRegionNotice
             }
             contextTask = Task {

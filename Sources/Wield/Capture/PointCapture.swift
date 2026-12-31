@@ -5,6 +5,7 @@ protocol PointCaptureSource {
     func elementContext(_ target: HoverTarget) async -> PointContext
     func scanOwningWindow(_ target: HoverTarget) async -> WindowScan?
     func windows(intersecting region: CGRect) -> [ListedWindow]
+    func regionHasUnknownOwner(intersecting region: CGRect) -> Bool
     func scan(_ window: ListedWindow) async -> WindowScan?
     func picture(for scan: WindowScan) async -> RedactedWindow?
 }
@@ -24,6 +25,10 @@ struct LivePointCapture: PointCaptureSource {
         reader.listedWindows(intersecting: region)
     }
 
+    func regionHasUnknownOwner(intersecting region: CGRect) -> Bool {
+        reader.regionHasUnknownOwner(intersecting: region)
+    }
+
     func scan(_ window: ListedWindow) async -> WindowScan? {
         await reader.scanWindow(pid: window.pid, bounds: window.bounds)
     }
@@ -40,8 +45,8 @@ enum PointCapture {
         SensitiveApps.contains(bundleIdentifier: window.bundleID, name: window.appName)
     }
 
-    static func regionNotice(windows: [ListedWindow]) -> String? {
-        windows.contains(where: isSensitive) ? blockedRegionNotice : nil
+    static func regionNotice(windows: [ListedWindow], unknownOwner: Bool = false) -> String? {
+        unknownOwner || windows.contains(where: isSensitive) ? blockedRegionNotice : nil
     }
 
     static func element(_ target: HoverTarget, frame: CGRect, source: PointCaptureSource) async -> PointContext {
@@ -66,7 +71,7 @@ enum PointCapture {
 
     static func region(frame: CGRect, appName: String, source: PointCaptureSource) async -> PointContext {
         let windows = source.windows(intersecting: frame)
-        if regionNotice(windows: windows) != nil {
+        if regionNotice(windows: windows, unknownOwner: source.regionHasUnknownOwner(intersecting: frame)) != nil {
             return PointContext(appName: appName, role: "screen region")
         }
         var pictures: [RedactedWindow] = []

@@ -105,6 +105,10 @@ extension ElementReader {
         listedOnScreenWindows().filter { region.intersects($0.bounds) }
     }
 
+    func regionHasUnknownOwner(intersecting region: CGRect) -> Bool {
+        unknownOwnerWindows().contains { region.intersects($0) }
+    }
+
     private func scanOwningWindow(_ target: HoverTarget) -> WindowScan? {
         let element = target.element.element
         guard let app = allowedApp(for: element, pid: target.pid),
@@ -208,6 +212,34 @@ extension ElementReader {
                 let bundleID = app.bundleIdentifier, let appName = app.localizedName
             else { return nil }
             return ListedWindow(pid: pid, bundleID: bundleID, appName: appName, bounds: bounds)
+        }
+    }
+
+    private func unknownOwnerWindows() -> [CGRect] {
+        #if WIELD_TEST_HOOKS
+        if Headless.isOn { return [] }
+        #endif
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        return list.compactMap { info in
+            guard
+                let layer = info[kCGWindowLayer as String] as? Int,
+                (0..<20).contains(layer),
+                let alpha = info[kCGWindowAlpha as String] as? Double,
+                alpha > 0.01,
+                let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary,
+                let bounds = CGRect(dictionaryRepresentation: boundsDictionary as CFDictionary)
+            else { return nil }
+            let pid = info[kCGWindowOwnerPID as String] as? pid_t
+            if let pid, pid == ownPID { return nil }
+            if let pid, let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+               let bundleID = app.bundleIdentifier, !bundleID.isEmpty,
+               let appName = app.localizedName, !appName.isEmpty {
+                return nil
+            }
+            return bounds
         }
     }
 }
