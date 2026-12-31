@@ -118,7 +118,7 @@ import WieldCore
         // Consume one explicit fixture approval. Reads never create or renew a grant.
         if batch, grant == nil, !paused, !agent.readOnly, Headless.fixturePID == view.capture.pid,
            unlink(directory.appendingPathComponent("allow-session").path) == 0 {
-            grant = MCPPolicy.Grant(pid: view.capture.pid, start: Self.now)
+            grant = MCPPolicy.Grant(window: view.identity, start: Self.now)
         }
         #endif
         if batch && (grant == nil || paused) { return denied(call, "Session approval required", bundle: bundle) }
@@ -206,9 +206,9 @@ import WieldCore
         guard await reader.stillFront(window), authorized(), !budget.expired(agent, now: Self.now) else {
             return denied(call, "Window unavailable", bundle: bundle)
         }
-        if let previous = view, grant != nil {
-            let same = await reader.sameWindow(previous, window)
-            if paused || !same { grant = nil }
+        if grant != nil {
+            let keep = await retainedSession(for: window)
+            grant = MCPPolicy.grant(afterLook: grant, keep: keep, captured: window.identity)
         }
         do {
             try audit.append(agent: agent.id, bundle: bundle, kind: .look, control: nil, verdict: .auto)
@@ -219,6 +219,11 @@ import WieldCore
         history?.finish(.look, .auto, .completed)
         view = window
         return window.result(ocr: tokens)
+    }
+
+    private func retainedSession(for window: MCPWindow) async -> Bool {
+        guard !paused, let previous = view else { return false }
+        return await reader.sameWindow(previous, window)
     }
 
     private func perform(_ call: MCPCall, view: MCPWindow, batch: Bool) async -> MCPResult {
@@ -292,7 +297,7 @@ import WieldCore
         }
         let pid = view.capture.pid
         if batch && paused { return stop("Paused by user input") }
-        let approved = !risky && !paused && grant?.use(pid: pid, now: Self.now) == true
+        let approved = !risky && !paused && grant?.use(window: view.identity, now: Self.now) == true
         if !approved {
             guard !batch else { return stop("Batch stopped before a step requiring approval") }
             grant = nil
@@ -301,8 +306,8 @@ import WieldCore
                   front?.processIdentifier == pid else { return stop("Target changed during approval") }
             paused = false
             if !risky {
-                grant = MCPPolicy.Grant(pid: pid, start: Self.now)
-                _ = grant?.use(pid: pid, now: Self.now)
+                grant = MCPPolicy.Grant(window: view.identity, start: Self.now)
+                _ = grant?.use(window: view.identity, now: Self.now)
             }
         }
         if approved, label != nil, !(await reader.recheck(target, step: plan.step, view: view, label: label)) {
