@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import WieldCore
@@ -35,16 +36,17 @@ struct MCPPolicyTests {
         owners.release("example")
         let next = owners.acquire("example")
         #expect(next == true)
-        var grant = MCPPolicy.Grant(pid: 3, start: 0)
-        let otherPID = grant.use(pid: 4, now: 1)
+        let approved = MCPPolicy.Window(pid: 3, id: 1, bounds: CGRect(x: 0, y: 0, width: 100, height: 80))
+        var grant = MCPPolicy.Grant(window: approved, start: 0)
+        let otherPID = grant.use(window: MCPPolicy.Window(pid: 4, id: 1, bounds: approved.bounds), now: 1)
         #expect(otherPID == false)
-        let expired = grant.use(pid: 3, now: 300)
+        let expired = grant.use(window: approved, now: 300)
         #expect(expired == false)
         for _ in 1...10 {
-            let permitted = grant.use(pid: 3, now: 1)
+            let permitted = grant.use(window: approved, now: 1)
             #expect(permitted == true)
         }
-        let spent = grant.use(pid: 3, now: 2)
+        let spent = grant.use(window: approved, now: 2)
         #expect(spent == false)
     }
 

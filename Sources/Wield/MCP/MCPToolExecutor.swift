@@ -7,7 +7,7 @@ import WieldCore
     let reader: ElementReader
     let audit: MCPAuditLog
     let activity: ActivityController?
-    private var history: AgentActivity?
+    var history: AgentActivity?
     let authorized: @Sendable () -> Bool
     private let watcher = InputWatcher()
     private var view: MCPWindow?
@@ -118,7 +118,7 @@ import WieldCore
         // Consume one explicit fixture approval. Reads never create or renew a grant.
         if batch, grant == nil, !paused, !agent.readOnly, Headless.fixturePID == view.capture.pid,
            unlink(directory.appendingPathComponent("allow-session").path) == 0 {
-            grant = MCPPolicy.Grant(pid: view.capture.pid, start: Self.now)
+            grant = MCPPolicy.Grant(window: view.identity, start: Self.now)
         }
         #endif
         if batch && (grant == nil || paused) { return denied(call, "Session approval required", bundle: bundle) }
@@ -206,9 +206,12 @@ import WieldCore
         guard await reader.stillFront(window), authorized(), !budget.expired(agent, now: Self.now) else {
             return denied(call, "Window unavailable", bundle: bundle)
         }
-        if let previous = view, grant != nil {
-            let same = await reader.sameWindow(previous, window)
-            if paused || !same { grant = nil }
+        if grant != nil {
+            var keep = false
+            if !paused, let previous = view {
+                keep = await reader.sameWindow(previous, window)
+            }
+            grant = MCPPolicy.grant(afterLook: grant, keep: keep, captured: window.identity)
         }
         do {
             try audit.append(agent: agent.id, bundle: bundle, kind: .look, control: nil, verdict: .auto)
@@ -292,7 +295,7 @@ import WieldCore
         }
         let pid = view.capture.pid
         if batch && paused { return stop("Paused by user input") }
-        let approved = !risky && !paused && grant?.use(pid: pid, now: Self.now) == true
+        let approved = !risky && !paused && grant?.use(window: view.identity, now: Self.now) == true
         if !approved {
             guard !batch else { return stop("Batch stopped before a step requiring approval") }
             grant = nil
@@ -301,8 +304,8 @@ import WieldCore
                   front?.processIdentifier == pid else { return stop("Target changed during approval") }
             paused = false
             if !risky {
-                grant = MCPPolicy.Grant(pid: pid, start: Self.now)
-                _ = grant?.use(pid: pid, now: Self.now)
+                grant = MCPPolicy.Grant(window: view.identity, start: Self.now)
+                _ = grant?.use(window: view.identity, now: Self.now)
             }
         }
         if approved, label != nil, !(await reader.recheck(target, step: plan.step, view: view, label: label)) {
@@ -337,48 +340,5 @@ import WieldCore
         }
         if changesForm { changed = true }
         return MCPResult("\(call.tool.rawValue): done")
-    }
-
-    private func apply(_ plan: Plan, to target: ActTarget, view: MCPWindow, verdict: ActivityVerdict) async -> Bool {
-        let deadline = min(budget.deadline(agent), grant?.deadline ?? .infinity)
-        guard await reader.mcpMatches(target, step: plan.step, view: view), !Task.isCancelled,
-              authorized(), Self.now < deadline else { return false }
-        if let mutation = plan.mutation {
-            let live = authorized
-            guard await reader.mutate(mutation, step: plan.step, target: target, view: view, authorized: {
-                Self.now < deadline && live()
-            })
-            else { return false }
-            if !mutation.submits { return true }
-            history?.typedBeforeSubmit(verdict, control: plan.control)
-            let key = ActionStep.key(.return, modifiers: [])
-            guard await reader.mcpMatches(target, step: key, view: view), authorized(),
-                  !budget.expired(agent, now: Self.now), !Task.isCancelled else { return false }
-            do {
-                try audit.append(agent: agent.id, bundle: view.bundle, kind: .press, control: plan.control, verdict: .asked)
-                var pressed = false
-                defer {
-                    let outcome: ActivityOutcome = paused || Task.isCancelled ? .paused : pressed ? .completed : .failed
-                    history?.finish(.press, .asked, outcome, control: plan.control)
-                }
-                pressed = try await InputPoster.press(.return, modifiers: [], into: view.capture.pid) == nil
-                return pressed
-            } catch { return false }
-        }
-        do {
-            switch plan.step {
-            case let .click(point):
-                guard try await InputPoster.move(to: point) == nil,
-                      await reader.mcpMatches(target, step: plan.step, view: view),
-                      front?.processIdentifier == view.capture.pid, authorized(), Self.now < deadline,
-                      !Task.isCancelled else { return false }
-                return try await InputPoster.click(at: point) == nil
-            case let .key(key, modifiers):
-                return try await InputPoster.press(key, modifiers: modifiers, into: view.capture.pid) == nil
-            case let .scroll(point, lines):
-                return try await InputPoster.scroll(at: point, lines: lines) == nil
-            default: return false
-            }
-        } catch { return false }
     }
 }
