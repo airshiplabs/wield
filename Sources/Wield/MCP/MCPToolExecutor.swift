@@ -44,7 +44,9 @@ import WieldCore
         #endif
     }
 
+    var frontOverride: NSRunningApplication?
     var front: NSRunningApplication? {
+        if let frontOverride { return frontOverride }
         #if WIELD_TEST_HOOKS
         if let pid = Headless.fixturePID {
             if FileManager.default.fileExists(atPath: directory.appendingPathComponent("switch").path) { return nil }

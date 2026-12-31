@@ -12,36 +12,47 @@ import WieldCore
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
+        let finder = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        let bundle = try #require(finder.bundleIdentifier)
+        let reader = ElementReader()
+        let captured = makeCapturedWindow(app: finder, bundle: bundle)
+        reader.suppliedMCPWindow = { _, _ in captured }
+        reader.suppliedStillFront = { _ in true }
+
         var agent = MCPPolicy.Agent(id: "test", tokenHash: "hash")
-        agent.apps = ["com.example.Notes"]
+        agent.apps = [bundle]
         agent.readOnly = false
         let executor = MCPToolExecutor(
             agent: agent,
-            reader: ElementReader(),
+            reader: reader,
             directory: directory,
             activity: nil,
             authorized: { true }
         )
-        let captured = makeCapturedWindow()
+        executor.frontOverride = finder
         executor.grant = MCPPolicy.Grant(window: captured.identity, start: MCPToolExecutor.now)
         let approved = executor.grant?.use(window: captured.identity, now: MCPToolExecutor.now)
         #expect(approved == true)
 
-        await executor.applyLookGrant(captured: captured)
-
+        let look = try #require(MCPCall(name: "look", arguments: ["ocr": "never"]))
+        let looked = await executor.execute(look)
+        #expect(looked.failed == false)
         #expect(executor.grant == nil)
-        let reused = executor.grant?.use(window: captured.identity, now: MCPToolExecutor.now) == true
-        #expect(reused == false)
+
+        let click = try #require(MCPCall(name: "batch", arguments: [
+            "steps": [["tool": "click", "id": 1]],
+        ]))
+        let stepped = await executor.execute(click)
+        #expect(stepped.failed == true)
+        #expect(stepped.text.contains("Session approval required"))
     }
 }
 
 @MainActor
-private func makeCapturedWindow() -> MCPWindow {
-    let app = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
-        ?? NSRunningApplication.current
+private func makeCapturedWindow(app: NSRunningApplication, bundle: String) -> MCPWindow {
     let bounds = CGRect(x: 0, y: 0, width: 200, height: 120)
     let capture = ActCapture(
-        context: PointContext(appName: "Notes"),
+        context: PointContext(appName: app.localizedName ?? "Finder"),
         pid: app.processIdentifier,
         app: app,
         edit: nil,
@@ -50,7 +61,7 @@ private func makeCapturedWindow() -> MCPWindow {
     )
     return MCPWindow(
         capture: capture,
-        bundle: "com.example.Notes",
+        bundle: bundle,
         bounds: bounds,
         controls: [],
         cut: false,

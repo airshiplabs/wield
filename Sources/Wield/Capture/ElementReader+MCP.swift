@@ -38,7 +38,8 @@ extension ElementReader {
     }
 
     func stillFront(_ view: MCPWindow) async -> Bool {
-        await onQueue { self.current(view) }
+        if let suppliedStillFront { return suppliedStillFront(view) }
+        return await onQueue { self.current(view) }
     }
 
     func sameWindow(_ previous: MCPWindow, _ fresh: MCPWindow) async -> Bool {
@@ -120,7 +121,8 @@ extension ElementReader {
 
 extension ElementReader {
     func mcpWindow(pid: pid_t, bundle: String, title: String?, limit: Int) async -> MCPWindow? {
-        await onQueue {
+        if let suppliedMCPWindow { return suppliedMCPWindow(pid, bundle) }
+        return await onQueue {
             guard let window = self.frontWindow(pid: pid),
                   let app = self.allowedApp(for: window, pid: pid), app.bundleIdentifier == bundle,
                   let name = app.localizedName, self.canReadText(window),

@@ -75,8 +75,7 @@ extension ElementReader {
         #if WIELD_TEST_HOOKS
         if let fixture = Headless.fixturePID, pid != fixture { return nil }
         #endif
-        var owner: pid_t = 0
-        guard pid > 0, pid != ownPID, AXUIElementGetPid(node, &owner) == .success, owner == pid,
+        guard pid > 0, pid != ownPID, pidOf(node) == pid,
               let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
               let name = app.localizedName, !name.isEmpty, let id = app.bundleIdentifier, !id.isEmpty,
               !SensitiveApps.contains(bundleIdentifier: id, name: name) else { return nil }

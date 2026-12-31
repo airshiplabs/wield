@@ -172,26 +172,23 @@ import WieldCore
         let finder = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
         let dock = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first)
         #expect(finder.processIdentifier != dock.processIdentifier)
-        let element = AXUIElementCreateApplication(finder.processIdentifier)
-        var owner: pid_t = 0
-        let pidRead = AXUIElementGetPid(element, &owner)
-        if pidRead == .success {
-            #expect(owner == finder.processIdentifier)
-        }
-
+        let element = AXUIElementCreateSystemWide()
         let reader = ElementReader()
+        reader.pidOf = { _ in finder.processIdentifier }
+        reader.capturedDetails = { _ in
+            PointContext(appName: "Finder", windowTitle: "Desktop", documentURL: "file:///tmp/notes",
+                         text: "visible-sample")
+        }
         let frame = CGRect(x: 0, y: 0, width: 8, height: 8)
         let matching = HoverTarget(element: AXElementBox(element: element), pid: finder.processIdentifier,
-                                   topLeftFrame: frame, role: "AXApplication", snippet: "Finder",
-                                   paragraph: "visible-sample")
+                                   topLeftFrame: frame, role: "AXApplication", snippet: "Finder")
         let matched = await reader.capture(matching)
-        if pidRead == .success, owner == finder.processIdentifier {
-            #expect(matched.text == "visible-sample")
-        }
+        #expect(matched.windowTitle == "Desktop")
+        #expect(matched.documentURL == "file:///tmp/notes")
+        #expect(matched.text == "visible-sample")
 
         let mismatched = HoverTarget(element: AXElementBox(element: element), pid: dock.processIdentifier,
-                                     topLeftFrame: frame, role: "AXApplication", snippet: "Finder",
-                                     paragraph: "visible-sample")
+                                     topLeftFrame: frame, role: "AXApplication", snippet: "Finder")
         let context = await reader.capture(mismatched)
         #expect(context.windowTitle == nil)
         #expect(context.documentURL == nil)
