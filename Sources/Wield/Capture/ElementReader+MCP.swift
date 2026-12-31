@@ -13,6 +13,9 @@ struct MCPWindow: Sendable {
     let cut: Bool
     let window: AXElementBox
     let needsOCR: Bool
+    var identity: MCPPolicy.Window {
+        MCPPolicy.Window(pid: capture.pid, id: UInt64(CFHash(window.element)), bounds: bounds)
+    }
 }
 
 extension ElementReader {

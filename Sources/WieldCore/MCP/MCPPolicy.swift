@@ -1,3 +1,4 @@
+import CoreGraphics
 import CryptoKit
 import Foundation
 
@@ -101,21 +102,45 @@ public enum MCPPolicy {
         public mutating func release(_ app: String) { held.remove(app) }
     }
 
+    /// Identity of the window a session grant was approved for.
+    public struct Window: Equatable, Sendable {
+        public let pid: Int32
+        public let id: UInt64
+        public let bounds: CGRect
+        public init(pid: Int32, id: UInt64, bounds: CGRect) {
+            self.pid = pid
+            self.id = id
+            self.bounds = bounds
+        }
+    }
+
     /// Kept alongside the exact captured window, never serialized.
     public struct Grant {
-        private let pid: Int32
+        public private(set) var window: Window
+        public var pid: Int32 { window.pid }
         private let start: TimeInterval
         public var deadline: TimeInterval { start + 300 }
         private var remaining = 10
-        public init(pid: Int32, start: TimeInterval) {
-            self.pid = pid
+        public init(window: Window, start: TimeInterval) {
+            self.window = window
             self.start = start
         }
-        public mutating func use(pid: Int32, now: TimeInterval) -> Bool {
-            guard pid == self.pid, now >= start, now < deadline, remaining > 0 else { return false }
+        public mutating func refresh(_ window: Window) {
+            guard window.pid == self.window.pid else { return }
+            self.window = window
+        }
+        public mutating func use(window: Window, now: TimeInterval) -> Bool {
+            guard window == self.window, now >= start, now < deadline, remaining > 0 else { return false }
             remaining -= 1
             return true
         }
+    }
+
+    /// Keep a session grant only when look recaptures the same window and input did not pause.
+    public static func grant(afterLook grant: Grant?, keep: Bool, captured: Window) -> Grant? {
+        guard var grant, keep else { return nil }
+        grant.refresh(captured)
+        return grant
     }
 
     public static func changesForm(_ step: ActionStep, target: StepTarget) -> Bool {
