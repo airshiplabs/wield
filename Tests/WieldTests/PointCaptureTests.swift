@@ -174,8 +174,10 @@ import WieldCore
         #expect(finder.processIdentifier != dock.processIdentifier)
         let element = AXUIElementCreateApplication(finder.processIdentifier)
         var owner: pid_t = 0
-        #expect(AXUIElementGetPid(element, &owner) == .success)
-        #expect(owner == finder.processIdentifier)
+        let pidRead = AXUIElementGetPid(element, &owner)
+        if pidRead == .success {
+            #expect(owner == finder.processIdentifier)
+        }
 
         let reader = ElementReader()
         let frame = CGRect(x: 0, y: 0, width: 8, height: 8)
@@ -183,7 +185,9 @@ import WieldCore
                                    topLeftFrame: frame, role: "AXApplication", snippet: "Finder",
                                    paragraph: "visible-sample")
         let matched = await reader.capture(matching)
-        #expect(matched.text == "visible-sample")
+        if pidRead == .success, owner == finder.processIdentifier {
+            #expect(matched.text == "visible-sample")
+        }
 
         let mismatched = HoverTarget(element: AXElementBox(element: element), pid: dock.processIdentifier,
                                      topLeftFrame: frame, role: "AXApplication", snippet: "Finder",

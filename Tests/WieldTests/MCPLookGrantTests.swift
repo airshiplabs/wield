@@ -5,8 +5,8 @@ import Testing
 import WieldCore
 @testable import Wield
 
-@Suite @MainActor struct MCPLookGrantTests {
-    @Test func lookWithNoCapturedViewClearsGrantThroughExecutor() async throws {
+@Suite struct MCPLookGrantTests {
+    @Test @MainActor func lookWithNoCapturedViewClearsGrantThroughExecutor() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("wield-look-grant-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -37,7 +37,8 @@ import WieldCore
 
 @MainActor
 private func makeCapturedWindow() -> MCPWindow {
-    let app = NSRunningApplication.current
+    let app = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
+        ?? NSRunningApplication.current
     let bounds = CGRect(x: 0, y: 0, width: 200, height: 120)
     let capture = ActCapture(
         context: PointContext(appName: "Notes"),
