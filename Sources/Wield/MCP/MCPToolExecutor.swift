@@ -189,6 +189,15 @@ import WieldCore
         view = nil
     }
 
+    /// Drop the session grant unless look recaptures the same window that was approved.
+    func applyLookGrant(captured: MCPWindow) async {
+        var keep = false
+        if !paused, let previous = view {
+            keep = await reader.sameWindow(previous, captured)
+        }
+        grant = MCPPolicy.grant(afterLook: grant, keep: keep, captured: captured.identity)
+    }
+
     private func look(_ call: MCPCall, pid: pid_t, bundle: String) async -> MCPResult {
         if let reason = budget.consume(agent, now: Self.now) { return denied(call, reason, bundle: bundle) }
         guard authorized(), let window = await reader.mcpWindow(pid: pid, bundle: bundle,
@@ -207,11 +216,7 @@ import WieldCore
             return denied(call, "Window unavailable", bundle: bundle)
         }
         if grant != nil {
-            var keep = false
-            if !paused, let previous = view {
-                keep = await reader.sameWindow(previous, window)
-            }
-            grant = MCPPolicy.grant(afterLook: grant, keep: keep, captured: window.identity)
+            await applyLookGrant(captured: window)
         }
         do {
             try audit.append(agent: agent.id, bundle: bundle, kind: .look, control: nil, verdict: .auto)
