@@ -34,6 +34,8 @@ HEADLINE = "Wield any AI, in any app."
 BACKGROUND = {"light": "rgb(251, 247, 241)", "dark": "rgb(21, 18, 16)"}
 VIEWPORTS = {
     "desktop": {"width": 1280, "height": 800, "mobile": False},
+    "wide": {"width": 1440, "height": 900, "mobile": False},
+    "tablet": {"width": 768, "height": 1024, "mobile": True},
     "phone": {"width": 390, "height": 844, "mobile": True},
     "small-phone": {"width": 320, "height": 740, "mobile": True},
 }
@@ -284,10 +286,7 @@ CANVAS_INK = """(() => {
   return {inked, sum, lines: window.wieldHero ? window.wieldHero.lineCount : 0};
 })()"""
 
-OFF_SCREEN = """[...document.querySelectorAll('a, button')].map(element => {
-  const box = element.getBoundingClientRect();
-  return {text: element.textContent.trim().slice(0, 30), left: Math.round(box.left), right: Math.round(box.right), width: box.width};
-}).filter(box => box.width > 0 && (box.left < 0 || box.right > %d))"""
+REPO = "https://github.com/airshiplabs/wield"
 
 
 def render(evidence, chrome, origin, device, scheme):
@@ -301,52 +300,37 @@ def render(evidence, chrome, origin, device, scheme):
         "200 for every request", "\n".join(responses + failures),
     )
     evidence.check(name, "no console errors, warnings, or uncaught exceptions", not problems, "none", problems or "none")
-    downloads = chrome.evaluate("""Array.from(document.querySelectorAll('a.btn--primary'),
-        link => [link.innerText.trim(), link.href])""")
-    expected = ["Download for macOS", "https://github.com/airshiplabs/wield/releases/latest"]
-    evidence.check(name, "all three download links open the latest release",
-                   downloads == [expected] * 3, [expected] * 3, downloads)
-    headline = chrome.evaluate("""(() => {
-      const box = document.querySelector('h1').getBoundingClientRect();
-      return {text: document.querySelector('h1').textContent.trim(), top: box.top, bottom: box.bottom, width: box.width};
-    })()""")
-    evidence.check(
-        name, "the headline is on the first screen",
-        headline["text"] == HEADLINE and headline["width"] > 0 and 0 <= headline["top"] and headline["bottom"] <= viewport["height"],
-        '"%s" inside the first %d px' % (HEADLINE, viewport["height"]),
-        '"%s" from y=%d to y=%d' % (headline["text"], headline["top"], headline["bottom"]),
-    )
-    colours = chrome.evaluate(
-        "({dark: matchMedia('(prefers-color-scheme: dark)').matches, background: getComputedStyle(document.body).backgroundColor})"
-    )
-    evidence.check(
-        name, "the %s colours apply" % scheme,
-        colours["dark"] == (scheme == "dark") and colours["background"] == BACKGROUND[scheme],
-        "page background %s" % BACKGROUND[scheme], colours["background"],
-    )
-    width = chrome.evaluate("document.documentElement.scrollWidth")
-    off_screen = chrome.evaluate(OFF_SCREEN % viewport["width"])
-    evidence.check(
-        name, "the page is no wider than the screen and every link and button fits in it",
-        width <= viewport["width"] and not off_screen,
-        "page width at most %d px, nothing off screen" % viewport["width"],
-        "page width %d px, off screen: %s" % (width, off_screen or "nothing"),
-    )
-    menu = chrome.evaluate("""(() => {
+    def expect(label, expression, expected):
+        observed = chrome.evaluate(expression)
+        evidence.check(name, label, observed == expected, expected, observed)
+
+    expect("all three download links open the latest release",
+           "Array.from(document.querySelectorAll('a.btn--primary'), a => [a.innerText.trim(), a.href])",
+           [["Download for macOS", REPO + "/releases/latest"]] * 3)
+    expect("headline", "document.querySelector('h1').textContent.trim()", HEADLINE)
+    expect("headline, download, lease and answer fit on the first screen", """
+      ['h1', '.hero .btn--primary', '.hero .demo__pick', '.hero .bubble--reply'].filter(selector => {
+        const box = document.querySelector(selector).getBoundingClientRect();
+        return !box.width || !box.height || box.top < 0 || box.bottom > innerHeight;
+      })""", [])
+    expect("colour scheme and background", """
+      [matchMedia('(prefers-color-scheme: dark)').matches, getComputedStyle(document.body).backgroundColor]
+      """, [scheme == "dark", BACKGROUND[scheme]])
+    expect("page fits the viewport", "document.documentElement.scrollWidth", viewport["width"])
+    expect("controls fit horizontally and measure at least 44 by 44", """
+      [...document.querySelectorAll('a, button, summary')].filter(el => {
+        const b = el.getBoundingClientRect();
+        return el.getClientRects().length && (b.left < 0 || b.right > innerWidth || b.height < 44 || b.width < 44);
+      }).map(el => el.innerText)""", [])
+    expect("menu panel fits inside its example", """(() => {
       const demo = document.querySelector('.demo--menu');
       const panel = demo.querySelector('.demo__panel');
-      return {left: panel.offsetLeft, right: demo.clientWidth - panel.offsetLeft - panel.offsetWidth};
-    })()""")
-    evidence.check(
-        name, "the menu panel fits inside its example", min(menu.values()) >= 0,
-        "nonnegative left and right margins", menu,
-    )
-    markers = chrome.evaluate("""[...document.querySelectorAll('#speed sup a')].map(link =>
-      link.getBoundingClientRect().left - link.closest('p').getBoundingClientRect().left)""")
-    evidence.check(
-        name, "Speed source numbers stay on the line with their text", len(markers) == 3 and min(markers) > 0,
-        "all three markers past the start of their lines", markers,
-    )
+      return panel.offsetLeft >= 0 && panel.offsetLeft + panel.offsetWidth <= demo.clientWidth;
+    })()""", True)
+    expect("Speed links to measurements and dependencies",
+           "Array.from(document.querySelectorAll('#speed a'), a => a.href)",
+           [REPO + "#speed", REPO + "/blob/main/Package.swift",
+            REPO + "/blob/main/Tests/WieldCoreTests/RuleRouterTests.swift"])
     ink = chrome.evaluate(CANVAS_INK)
     evidence.check(
         name, "the hero drawing has lines in it", ink["inked"] > 0 and ink["lines"] > 0,
@@ -373,28 +357,37 @@ def navigation(evidence, chrome, origin):
     times = chrome.evaluate("""[...document.querySelectorAll('#speed .stat')]
       .map(stat => stat.querySelector('.stat__n').innerText.trim())""")
     evidence.check(name, "Speed shows the two measured times", times == ["12 ms", "22 ms"], ["12 ms", "22 ms"], times)
+    for section, words in {
+        "voice": ["Guide", "Act with preview", "Esc"],
+        "agents": ["Wield --mcp", "read-only", "Cursor"],
+        "privacy": ["Keychain", "Sparkle", "MIT"],
+    }.items():
+        copy = chrome.evaluate("document.getElementById('%s')?.innerText || ''" % section)
+        missing = [word for word in words if word not in copy]
+        evidence.check(name, section + " explains its controls and safeguards", not missing, words, missing or "all present")
+    for visible in (True, False):
+        chrome.evaluate("document.querySelector('.hero summary').click()")
+        shown = chrome.evaluate("document.querySelector('.hero details p').checkVisibility()")
+        evidence.check(name, "lease follow-up visibility", shown == visible, visible, shown)
     dangling = chrome.evaluate("""[...document.querySelectorAll('a[href^="#"]')]
       .map(link => link.getAttribute('href'))
       .filter(href => !document.getElementById(href.slice(1)))""")
     evidence.check(name, "every in-page link points at an element on the page", not dangling, "no dangling links", dangling or "none")
     links = chrome.evaluate("""[...document.querySelectorAll('.nav__links a')].map(link => {
       const box = link.getBoundingClientRect();
-      return {href: link.getAttribute('href'), text: link.textContent.trim(), x: box.left + box.width / 2, y: box.top + box.height / 2};
+      return {href: link.getAttribute('href'), x: box.left + box.width / 2, y: box.top + box.height / 2};
     })""")
     evidence.check(name, "the header has section links", len(links) >= 1, "at least one", [link["href"] for link in links])
     for link in links:
         chrome.click(link["x"], link["y"])
         settled_scroll(chrome)
+        target = link["href"]
         landed = chrome.evaluate("""(() => {
-          const target = document.getElementById(location.hash.slice(1));
-          return {hash: location.hash, top: target ? Math.round(target.getBoundingClientRect().top) : null, height: innerHeight};
-        })()""")
-        evidence.check(
-            name, 'clicking "%s" in the header scrolls to that section' % link["text"],
-            landed["hash"] == link["href"] and landed["top"] is not None and 0 <= landed["top"] < landed["height"] / 2,
-            "address ends in %s, section top in the upper half of the screen" % link["href"],
-            "address ends in %s, section top at y=%s" % (landed["hash"], landed["top"]),
-        )
+          const top = document.querySelector('%s').getBoundingClientRect().top;
+          return [location.hash, top >= 0 && top < innerHeight / 2];
+        })()""" % target)
+        expected = [target, True]
+        evidence.check(name, "header scrolls to " + target, landed == expected, expected, landed)
     chrome.screenshot(evidence.picture_path("after-last-header-link"), full_page=False)
 
 
@@ -416,6 +409,10 @@ def motion(evidence, chrome, origin):
         name, "the hero drawing moves", first["sum"] != second["sum"],
         "two frames 0.5 s apart differ", "checksums %d and %d" % (first["sum"], second["sum"]),
     )
+    chrome.evaluate("window.scrollTo({top: document.body.scrollHeight, behavior: 'instant'})")
+    chrome.listen(0.5)
+    running = chrome.evaluate("window.wieldHero.running")
+    evidence.check(name, "offscreen canvas stops", running is False, False, running)
     chrome.open(origin + "/", VIEWPORTS["desktop"], "light", "reduce")
     finished = "document.querySelector('.hero__canvas').dataset.drawn === 'still'"
     deadline = time.monotonic() + 15

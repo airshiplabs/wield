@@ -15,7 +15,7 @@ function runWhileVisible(element, animation) {
 
 function mountHero() {
   const canvas = document.querySelector('.hero__canvas');
-  const picked = document.querySelector('.demo__pick');
+  const picked = document.querySelector('.hero .demo__pick');
   const focus = () => {
     const area = canvas.getBoundingClientRect();
     const target = picked.getBoundingClientRect();
