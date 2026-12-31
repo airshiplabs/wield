@@ -76,7 +76,7 @@ struct RedactedWindow: Sendable {
     let bounds: CGRect
     let masks: [CGRect] // top-left pixels
 
-    fileprivate init?(source: CGImage, bounds: CGRect, secureRects: [CGRect]) {
+    init?(source: CGImage, bounds: CGRect, secureRects: [CGRect]) {
         let width = source.width, height = source.height
         guard let context = Self.bitmap(width, height) else { return nil }
         let mapping = ScreenPicture(png: Data(), pixelWidth: width, pixelHeight: height,
@@ -133,6 +133,73 @@ extension Screenshotter {
               let raw = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config),
               raw.width == config.width, raw.height == config.height, await reader.stillCurrent(scan) else { return nil }
         return RedactedWindow(source: raw, bounds: scan.bounds, secureRects: secureRects)
+    }
+
+    static func pngCrop(_ window: RedactedWindow, to rect: CGRect) -> Data? {
+        let visible = rect.intersection(window.bounds)
+        guard Screenshotter.validWindowBounds(visible) else { return nil }
+        let mapping = ScreenPicture(png: Data(), pixelWidth: window.image.width, pixelHeight: window.image.height,
+                                    topLeftRect: window.bounds, coverage: .window)
+        guard let pixels = mapping.pixelRect(of: visible) else { return nil }
+        let width = max(1, Int(pixels.width.rounded(.up)))
+        let height = max(1, Int(pixels.height.rounded(.up)))
+        guard let image = copyPixels(window.image, topLeft: pixels, width: width, height: height) else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
+    /// Paint masked windows into `region`. Pixels outside those windows stay blank.
+    static func pngComposite(_ windows: [RedactedWindow], in region: CGRect) -> Data? {
+        guard validWindowBounds(region) else { return nil }
+        let longest = max(region.width, region.height)
+        let scale = min(1, longestSidePixels / longest)
+        let width = max(1, Int((region.width * scale).rounded(.up)))
+        let height = max(1, Int((region.height * scale).rounded(.up)))
+        guard let context = RedactedWindow.bitmap(width, height) else { return nil }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let mapping = ScreenPicture(png: Data(), pixelWidth: width, pixelHeight: height,
+                                    topLeftRect: region, coverage: .pointedArea)
+        for window in windows.reversed() {
+            let visible = window.bounds.intersection(region)
+            guard let dest = mapping.pixelRect(of: visible) else { continue }
+            let sourceMap = ScreenPicture(png: Data(), pixelWidth: window.image.width, pixelHeight: window.image.height,
+                                          topLeftRect: window.bounds, coverage: .window)
+            guard let source = sourceMap.pixelRect(of: visible),
+                  let cropped = copyPixels(window.image, topLeft: source,
+                                           width: max(1, Int(source.width.rounded(.up))),
+                                           height: max(1, Int(source.height.rounded(.up)))) else { continue }
+            context.draw(cropped, in: ScreenGeometry.flipped(dest, primaryScreenHeight: CGFloat(height)))
+        }
+        guard let image = context.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
+    private static func copyPixels(_ image: CGImage, topLeft pixels: CGRect, width: Int, height: Int) -> CGImage? {
+        guard let source = RedactedWindow.bitmap(image.width, image.height),
+              let dest = RedactedWindow.bitmap(width, height) else { return nil }
+        source.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let srcData = source.data, let dstData = dest.data else { return nil }
+        let src = srcData.bindMemory(to: UInt8.self, capacity: source.bytesPerRow * image.height)
+        let dst = dstData.bindMemory(to: UInt8.self, capacity: dest.bytesPerRow * height)
+        let originX = Int(pixels.minX.rounded(.down))
+        let originY = Int(pixels.minY.rounded(.down))
+        for row in 0..<height {
+            let srcY = originY + row
+            guard srcY >= 0, srcY < image.height else { continue }
+            let srcRow = (image.height - 1 - srcY) * source.bytesPerRow
+            let dstRow = (height - 1 - row) * dest.bytesPerRow
+            for column in 0..<width {
+                let srcX = originX + column
+                guard srcX >= 0, srcX < image.width else { continue }
+                let srcOffset = srcRow + srcX * 4
+                let dstOffset = dstRow + column * 4
+                dst[dstOffset] = src[srcOffset]
+                dst[dstOffset + 1] = src[srcOffset + 1]
+                dst[dstOffset + 2] = src[srcOffset + 2]
+                dst[dstOffset + 3] = src[srcOffset + 3]
+            }
+        }
+        return dest.makeImage()
     }
 
     #if WIELD_TEST_HOOKS

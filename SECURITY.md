@@ -5,6 +5,7 @@
 [Open a private security advisory](https://github.com/airshiplabs/wield/security/advisories/new)
 or email [support@airshiplabs.com](mailto:support@airshiplabs.com).
 Please keep reports out of public issues and pull requests.
+Internal security findings are tracked in the private airshiplabs/brain repo and must never be filed in public wield issues or PRs.
 
 Include your Wield and macOS versions, steps to reproduce, and the impact.
 Send one report per issue unless several issues are needed to show the impact.

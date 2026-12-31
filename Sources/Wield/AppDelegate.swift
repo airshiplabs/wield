@@ -152,9 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let app = NSRunningApplication(processIdentifier: target.pid)
             chip = ChatChip(icon: app?.icon, title: app?.localizedName ?? "App", snippet: target.snippet)
             contextTask = Task {
-                async let image = Screenshotter.capturePNG(ofTopLeftRect: frame)
-                var context = await reader.capture(target)
-                context.imagePNG = await image
+                let source = LivePointCapture(reader: reader)
+                let context = await PointCapture.element(target, frame: frame, source: source)
                 Self.dumpIfAsked(context)
                 return context
             }
@@ -168,12 +167,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !Permissions.screenRecordingGranted {
                 notice = "Screen Recording is off, so Wield cannot see this area. Turn it on in Settings."
             }
+            if PointCapture.regionNotice(windows: reader.listedWindows(intersecting: frame)) != nil {
+                notice = PointCapture.blockedRegionNotice
+            }
             contextTask = Task {
-                let context = PointContext(
-                    appName: appName,
-                    role: "screen region",
-                    imagePNG: await Screenshotter.capturePNG(ofTopLeftRect: frame)
-                )
+                let source = LivePointCapture(reader: reader)
+                let context = await PointCapture.region(frame: frame, appName: appName, source: source)
                 Self.dumpIfAsked(context)
                 return context
             }

@@ -90,9 +90,14 @@ final class ElementReader: @unchecked Sendable {
                 self.verifyActField(target)
             }
             #endif
+            let app = NSRunningApplication(processIdentifier: target.pid)
+            let appName = app?.localizedName ?? "Unknown app"
+            if SensitiveApps.contains(bundleIdentifier: app?.bundleIdentifier, name: appName) {
+                return PointContext(appName: appName)
+            }
             let window = self.element(element, kAXWindowAttribute)
             return PointContext(
-                appName: NSRunningApplication(processIdentifier: target.pid)?.localizedName ?? "Unknown app",
+                appName: appName,
                 windowTitle: window.flatMap { self.string($0, kAXTitleAttribute) },
                 documentURL: window.flatMap { self.string($0, kAXDocumentAttribute) },
                 role: self.string(element, kAXRoleDescriptionAttribute) ?? target.role,

@@ -16,7 +16,7 @@ struct WindowScan: Sendable {
     /// Global top-left points. Controls are normalized relative to bounds.
     let secureRects: [CGRect]
     let window: AXElementBox
-    fileprivate let focus: AXElementBox?
+    let focus: AXElementBox?
     var hasFocus: Bool { focus != nil }
 
     fileprivate func matches(_ other: WindowScan) -> Bool {
@@ -63,7 +63,8 @@ extension ElementReader {
     }
 
     func matchesOnQueue(_ scan: WindowScan) -> Bool {
-        scanWindow()?.matches(scan) == true
+        if scanWindow()?.matches(scan) == true { return true }
+        return scanStoredWindow(scan)?.matches(scan) == true
     }
 
     static func windowLabel(_ read: (String) -> String?) -> String? {
@@ -88,6 +89,55 @@ extension ElementReader {
                   allowedApp(for: element, pid: pid) != nil, canReadText(element) else { return nil }
             focus = AXElementBox(element: element)
         }
+        return scanTree(window: window, pid: pid, bundleID: id, appName: name, bounds: bounds, focus: focus)
+    }
+
+    /// Scan the window that owns a pointed element, including when a secure field is focused.
+    func scanWindow(owning target: HoverTarget) async -> WindowScan? {
+        await onQueue { self.scanOwningWindow(target) }
+    }
+
+    func scanWindow(pid: pid_t, bounds: CGRect) async -> WindowScan? {
+        await onQueue { self.scanWindow(pid: pid, matching: bounds) }
+    }
+
+    func listedWindows(intersecting region: CGRect) -> [ListedWindow] {
+        listedOnScreenWindows().filter { region.intersects($0.bounds) }
+    }
+
+    private func scanOwningWindow(_ target: HoverTarget) -> WindowScan? {
+        let element = target.element.element
+        guard let app = allowedApp(for: element, pid: target.pid),
+              let id = app.bundleIdentifier, let name = app.localizedName else { return nil }
+        let window = self.element(element, kAXWindowAttribute)
+            ?? (string(element, kAXRoleAttribute) == kAXWindowRole ? element : nil)
+        guard let window, allowedApp(for: window, pid: target.pid) != nil,
+              let bounds = frame(of: window), Screenshotter.validWindowBounds(bounds) else { return nil }
+        return scanTree(window: window, pid: target.pid, bundleID: id, appName: name, bounds: bounds, focus: nil)
+    }
+
+    private func scanWindow(pid: pid_t, matching bounds: CGRect) -> WindowScan? {
+        let root = appElement(for: pid)
+        guard let app = allowedApp(for: root, pid: pid),
+              let id = app.bundleIdentifier, let name = app.localizedName,
+              let windows = copy(root, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+        let matches = windows.filter { window in
+            allowedApp(for: window, pid: pid) != nil && frame(of: window) == bounds
+        }
+        guard matches.count == 1, let window = matches.first else { return nil }
+        return scanTree(window: window, pid: pid, bundleID: id, appName: name, bounds: bounds, focus: nil)
+    }
+
+    private func scanStoredWindow(_ scan: WindowScan) -> WindowScan? {
+        let window = scan.window.element
+        guard allowedApp(for: window, pid: scan.pid) != nil,
+              let bounds = frame(of: window), bounds == scan.bounds else { return nil }
+        return scanTree(window: window, pid: scan.pid, bundleID: scan.bundleID, appName: scan.appName,
+                        bounds: bounds, focus: scan.focus)
+    }
+
+    private func scanTree(window: AXUIElement, pid: pid_t, bundleID: String, appName: String,
+                          bounds: CGRect, focus: AXElementBox?) -> WindowScan? {
         let deadline = ContinuousClock.now + .milliseconds(150)
         var pending = [window]
         var controls: [WindowScan.Control] = []
@@ -131,9 +181,42 @@ extension ElementReader {
             }
         }
         guard ContinuousClock.now < deadline else { return nil }
-        return WindowScan(pid: pid, bundleID: id, appName: name, bounds: bounds, controls: controls,
+        return WindowScan(pid: pid, bundleID: bundleID, appName: appName, bounds: bounds, controls: controls,
                           truncated: truncated, secureRects: masks, window: AXElementBox(element: window), focus: focus)
     }
+
+    private func listedOnScreenWindows() -> [ListedWindow] {
+        #if WIELD_TEST_HOOKS
+        if Headless.isOn { return [] }
+        #endif
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        return list.compactMap { info in
+            guard
+                let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                let layer = info[kCGWindowLayer as String] as? Int,
+                (0..<20).contains(layer),
+                OwnWindows.isPointable(ownerPID: pid, ownPID: ownPID, layer: layer),
+                let alpha = info[kCGWindowAlpha as String] as? Double,
+                alpha > 0.01,
+                let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary,
+                let bounds = CGRect(dictionaryRepresentation: boundsDictionary as CFDictionary),
+                pid != ownPID,
+                let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+                let bundleID = app.bundleIdentifier, let appName = app.localizedName
+            else { return nil }
+            return ListedWindow(pid: pid, bundleID: bundleID, appName: appName, bounds: bounds)
+        }
+    }
+}
+
+struct ListedWindow: Sendable, Equatable {
+    let pid: pid_t
+    let bundleID: String
+    let appName: String
+    let bounds: CGRect
 }
 
 extension ElementReader {
