@@ -42,6 +42,17 @@ final class ElementReader: @unchecked Sendable {
 
     let queue = DispatchQueue(label: "com.airshiplabs.wield.element-reader", qos: .userInteractive)
     let ownPID = ProcessInfo.processInfo.processIdentifier
+    /// Process that owns an accessibility element. Tests replace this to avoid live AX.
+    var pidOf: @Sendable (AXUIElement) -> pid_t? = { node in
+        var owner: pid_t = 0
+        return AXUIElementGetPid(node, &owner) == .success ? owner : nil
+    }
+    /// When set, capture returns these details after the pid check succeeds.
+    var capturedDetails: (@Sendable (HoverTarget) -> PointContext)?
+    /// When set, look uses this window instead of reading the live app.
+    var suppliedMCPWindow: (@Sendable (pid_t, String) -> MCPWindow?)?
+    /// When set, look uses this front-window check instead of live AX.
+    var suppliedStillFront: (@Sendable (MCPWindow) -> Bool)?
     private let latestHoverTicket = OSAllocatedUnfairLock(initialState: 0)
     private var appElements: [pid_t: AXUIElement] = [:]
     private var windows: [WindowInfo] = []
@@ -93,6 +104,11 @@ final class ElementReader: @unchecked Sendable {
             guard let app = self.allowedApp(for: element, pid: target.pid),
                   let appName = app.localizedName else {
                 return PointContext(appName: NSRunningApplication(processIdentifier: target.pid)?.localizedName ?? "Unknown app")
+            }
+            if let capturedDetails = self.capturedDetails {
+                var details = capturedDetails(target)
+                details.appName = appName
+                return details
             }
             let window = self.element(element, kAXWindowAttribute)
             return PointContext(

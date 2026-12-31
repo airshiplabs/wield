@@ -125,9 +125,10 @@ public enum MCPPolicy {
             self.window = window
             self.start = start
         }
-        public mutating func refresh(_ window: Window) {
-            guard window.pid == self.window.pid else { return }
-            self.window = window
+        /// Keep the grant only when the captured window is the approved one.
+        /// The stored window stays as it was approved.
+        public func refresh(_ window: Window) -> Bool {
+            window == self.window
         }
         public mutating func use(window: Window, now: TimeInterval) -> Bool {
             guard window == self.window, now >= start, now < deadline, remaining > 0 else { return false }
@@ -138,8 +139,7 @@ public enum MCPPolicy {
 
     /// Keep a session grant only when look recaptures the same window and input did not pause.
     public static func grant(afterLook grant: Grant?, keep: Bool, captured: Window) -> Grant? {
-        guard var grant, keep else { return nil }
-        grant.refresh(captured)
+        guard let grant, keep, grant.refresh(captured) else { return nil }
         return grant
     }
 

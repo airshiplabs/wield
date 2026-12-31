@@ -25,6 +25,18 @@ struct MCPApprovalWindowTests {
         #expect(otherWindow == false)
     }
 
+    @Test func refreshFromWindowAToWindowBClearsGrantAndNextOrdinaryStepAsksAgain() {
+        var grant: MCPPolicy.Grant? = MCPPolicy.Grant(window: windowA, start: 0)
+        let approved = grant?.use(window: windowA, now: 1)
+        #expect(approved == true)
+        grant = MCPPolicy.grant(afterLook: grant, keep: true, captured: windowB)
+        #expect(grant == nil)
+        let reused = grant?.use(window: windowB, now: 2) == true
+        #expect(reused == false)
+        let original = grant?.use(window: windowA, now: 2) == true
+        #expect(original == false)
+    }
+
     @Test func lookWithNoCapturedViewRequiresApprovalAgain() {
         var grant: MCPPolicy.Grant? = MCPPolicy.Grant(window: windowA, start: 0)
         let approved = grant?.use(window: windowA, now: 1)

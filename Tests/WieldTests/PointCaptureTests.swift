@@ -168,6 +168,33 @@ import WieldCore
         #expect(context.text == nil)
     }
 
+    @Test func captureOmitsDetailsWhenElementPIDDoesNotMatchTargetApp() async throws {
+        let finder = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        let dock = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first)
+        #expect(finder.processIdentifier != dock.processIdentifier)
+        let element = AXUIElementCreateSystemWide()
+        let reader = ElementReader()
+        reader.pidOf = { _ in finder.processIdentifier }
+        reader.capturedDetails = { _ in
+            PointContext(appName: "Finder", windowTitle: "Desktop", documentURL: "file:///tmp/notes",
+                         text: "visible-sample")
+        }
+        let frame = CGRect(x: 0, y: 0, width: 8, height: 8)
+        let matching = HoverTarget(element: AXElementBox(element: element), pid: finder.processIdentifier,
+                                   topLeftFrame: frame, role: "AXApplication", snippet: "Finder")
+        let matched = await reader.capture(matching)
+        #expect(matched.windowTitle == "Desktop")
+        #expect(matched.documentURL == "file:///tmp/notes")
+        #expect(matched.text == "visible-sample")
+
+        let mismatched = HoverTarget(element: AXElementBox(element: element), pid: dock.processIdentifier,
+                                     topLeftFrame: frame, role: "AXApplication", snippet: "Finder")
+        let context = await reader.capture(mismatched)
+        #expect(context.windowTitle == nil)
+        #expect(context.documentURL == nil)
+        #expect(context.text == nil)
+    }
+
     @Test func appDelegateDoesNotCallDisplayRectCapture() throws {
         let source = try String(contentsOf: repoRoot().appendingPathComponent("Sources/Wield/AppDelegate.swift"),
                                 encoding: .utf8)
