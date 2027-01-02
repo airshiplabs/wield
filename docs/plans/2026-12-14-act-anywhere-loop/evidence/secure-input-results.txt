@@ -1,0 +1,23 @@
+Secure event input experiment, 2026-12-15, run under scripts/verify/with-desktop with a scratch WKWebView window frontmost.
+secure.swift turns on secure event input for 3 s and always turns it off on exit.
+
+keywatch (NSEvent global keyDown monitor, posts F18 each second):
+post 1: secureInput=false front=page seen +1
+post 2: secureInput=false front=page seen +1
+enable status 0, IsSecureEventInputEnabled=true
+post 3: secureInput=false front=page seen +1   (sampled before enable)
+post 4: secureInput=true front=page seen +0
+post 5: secureInput=true front=page seen +0
+disabled
+post 6: secureInput=true front=page seen +0   (sampled before disable)
+post 7: secureInput=false front=page seen +1
+post 8: secureInput=false front=page seen +1
+
+hotkey (Carbon RegisterEventHotKey F18, posts F18 each second):
+post 1: secureInput=false hotkey fired +1
+post 2: secureInput=false hotkey fired +1
+post 3..5: secureInput=true hotkey fired +1 each
+post 6..8: secureInput=false hotkey fired +1 each
+
+Result: while any process holds secure event input, a global key monitor sees no key presses.
+Carbon hot keys (Wield's Esc while a task runs) still fire. IsSecureEventInputEnabled() reports it from another process.

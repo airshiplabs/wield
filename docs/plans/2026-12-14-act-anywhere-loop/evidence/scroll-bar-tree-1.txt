@@ -1,0 +1,186 @@
+######## variant: plain
+== hit at 692.0,200.0: -25208
+== hit at 693.0,300.0: -25208
+== hit at 595.0,220.0: -25208
+== hit at 597.0,300.0: 0
+  AXGroup (351,173 250x1500) AXVerticalOrientation
+  AXWebArea (351,173 250x1500) url=about:srcdoc AXVerticalOrientation
+  AXScrollArea (351,173 250x200) AXHorizontalOrientation
+  AXGroup (100,132 600x2000) AXVerticalOrientation
+  AXWebArea (100,132 600x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+  AXScrollArea (100,132 600x300) AXHorizontalOrientation
+  AXGroup (100,132 600x300)
+  AXGroup (100,132 600x300)
+  AXWindow [AXStandardWindow] (100,100 600x332)
+  -- children of scroll area (351,173 250x200):
+     AXWebArea (351,173 250x1500) url=about:srcdoc AXVerticalOrientation
+     AXScrollBar (584,173 17x200) AXVerticalOrientation
+  -- children of scroll area (100,132 600x300):
+     AXWebArea (100,132 600x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+     AXScrollBar (683,132 17x293) AXVerticalOrientation
+== hit at 400.0,200.0: 0
+  AXGroup (351,173 250x1500) AXVerticalOrientation
+  AXWebArea (351,173 250x1500) url=about:srcdoc AXVerticalOrientation
+  AXScrollArea (351,173 250x200) AXHorizontalOrientation
+  AXGroup (100,132 600x2000) AXVerticalOrientation
+  AXWebArea (100,132 600x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+  AXScrollArea (100,132 600x300) AXHorizontalOrientation
+  AXGroup (100,132 600x300)
+  AXGroup (100,132 600x300)
+  AXWindow [AXStandardWindow] (100,100 600x332)
+  -- children of scroll area (351,173 250x200):
+     AXWebArea (351,173 250x1500) url=about:srcdoc AXVerticalOrientation
+     AXScrollBar (584,173 17x200) AXVerticalOrientation
+  -- children of scroll area (100,132 600x300):
+     AXWebArea (100,132 600x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+     AXScrollBar (683,132 17x293) AXVerticalOrientation
+######## variant: plain -AppleShowScrollBars Always
+== hit at 692.0,200.0: -25208
+== hit at 693.0,300.0: -25208
+== hit at 595.0,220.0: -25208
+== hit at 597.0,300.0: -25208
+== hit at 400.0,200.0: -25208
+AXApplication (0,0 0x0)
+  AXWindow [AXStandardWindow] (100,100 600x332)
+    AXGroup (100,132 600x300)
+      AXGroup (100,132 600x300)
+        AXScrollArea (100,132 600x300) AXHorizontalOrientation
+          AXWebArea (100,132 583x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+            AXGroup (100,132 583x2000) AXVerticalOrientation
+              AXStaticText (100,132 67x18) AXHorizontalOrientation
+              AXScrollArea (351,173 250x200) AXHorizontalOrientation
+          AXScrollBar (683,132 17x293) AXVerticalOrientation
+    AXStaticText (118,108 10x16)
+  AXMenuBar (0,0 1710x30) AXUnknownOrientation
+    AXMenuBarItem (10,0 34x30) AXUnknownOrientation
+      AXMenu (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+          AXMenu (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+            AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+        AXMenuItem (0,1068 0x0) AXUnknownOrientation
+    AXMenuBarItem (44,0 52x30) AXUnknownOrientation
+      AXMenu (0,1068 0x0) AXUnknownOrientation
+######## variant: css
+== hit at 692.0,200.0: -25208
+== hit at 693.0,300.0: -25208
+== hit at 595.0,220.0: 0
+  AXWebArea (351,173 235x1500) url=about:srcdoc AXVerticalOrientation
+  AXScrollArea (351,173 250x200) AXHorizontalOrientation
+  AXGroup (100,132 585x2000) AXVerticalOrientation
+  AXWebArea (100,132 585x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+  AXScrollArea (100,132 600x300) AXHorizontalOrientation
+  AXGroup (100,132 600x300)
+  AXGroup (100,132 600x300)
+  AXWindow [AXStandardWindow] (100,100 600x332)
+  -- children of scroll area (351,173 250x200):
+     AXWebArea (351,173 235x1500) url=about:srcdoc AXVerticalOrientation
+     AXScrollBar (586,173 15x200) AXVerticalOrientation
+  -- children of scroll area (100,132 600x300):
+     AXWebArea (100,132 585x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+     AXScrollBar (685,132 15x292) AXVerticalOrientation
+== hit at 597.0,300.0: 0
+  AXScrollBar (586,173 15x200) AXVerticalOrientation
+  AXScrollArea (351,173 250x200) AXHorizontalOrientation
+  AXGroup (100,132 585x2000) AXVerticalOrientation
+  AXWebArea (100,132 585x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+  AXScrollArea (100,132 600x300) AXHorizontalOrientation
+  AXGroup (100,132 600x300)
+  AXGroup (100,132 600x300)
+  AXWindow [AXStandardWindow] (100,100 600x332)
+  -- children of scroll area (351,173 250x200):
+     AXWebArea (351,173 235x1500) url=about:srcdoc AXVerticalOrientation
+     AXScrollBar (586,173 15x200) AXVerticalOrientation
+  -- children of scroll area (100,132 600x300):
+     AXWebArea (100,132 585x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+     AXScrollBar (685,132 15x292) AXVerticalOrientation
+== hit at 400.0,200.0: 0
+  AXGroup (351,173 235x1500) AXVerticalOrientation
+  AXWebArea (351,173 235x1500) url=about:srcdoc AXVerticalOrientation
+  AXScrollArea (351,173 250x200) AXHorizontalOrientation
+  AXGroup (100,132 585x2000) AXVerticalOrientation
+  AXWebArea (100,132 585x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+  AXScrollArea (100,132 600x300) AXHorizontalOrientation
+  AXGroup (100,132 600x300)
+  AXGroup (100,132 600x300)
+  AXWindow [AXStandardWindow] (100,100 600x332)
+  -- children of scroll area (351,173 250x200):
+     AXWebArea (351,173 235x1500) url=about:srcdoc AXVerticalOrientation
+     AXScrollBar (586,173 15x200) AXVerticalOrientation
+  -- children of scroll area (100,132 600x300):
+     AXWebArea (100,132 585x2000) url=https://scroll.wield.test/main AXVerticalOrientation
+     AXScrollBar (685,132 15x292) AXVerticalOrientation
